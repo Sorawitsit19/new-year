@@ -1,0 +1,1117 @@
+<!DOCTYPE html>
+<html lang="th">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Happy New Year 2027</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Lobster&display=swap" rel="stylesheet">
+  <style>
+    html,
+    body {
+      margin: 0;
+      height: 100%;
+      background: #000;
+      overflow: hidden
+    }
+
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+      user-select: none;
+    }
+
+    #hint {
+      position: fixed;
+      top: 8px;
+      left: 0;
+      right: 0;
+      text-align: center;
+      color: #ffffff55;
+      font: 12px sans-serif;
+      pointer-events: none
+    }
+  </style>
+</head>
+
+<body>
+  <canvas id="c"></canvas>
+  <div id="hint">Space = ข้ามไปนับถอยหลังปีใหม่ · Enter = เริ่มใหม่ทั้งหมด</div>
+  <script>
+    /* ===================== setup ===================== */
+    const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+    const mk = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w | 0); c.height = Math.max(1, h | 0); return c; };
+    const rand = (a, b) => a + Math.random() * (b - a);
+    const pick = a => a[(Math.random() * a.length) | 0];
+
+    let W, H, LAKE, M;                 // M = scene scale
+    let fx, fc, bl1, b1, bl2, b2, front, lit, lc, mask, lakeMask, stars, ridge;
+    const hintEl = document.getElementById('hint');
+
+    function resize() {
+      W = cv.width = innerWidth; H = cv.height = innerHeight;
+      LAKE = Math.round(H * 0.82);
+      M = Math.min(W, H * 0.9);
+      fx = mk(W, H); fc = fx.getContext('2d');
+      bl1 = mk(W / 4, H / 4); b1 = bl1.getContext('2d');
+      bl2 = mk(W / 14, H / 14); b2 = bl2.getContext('2d', { willReadFrequently: true });
+      lit = mk(W, LAKE); lc = lit.getContext('2d');
+      stars = Array.from({ length: (W * LAKE / 1800) | 0 }, () => ({
+        x: rand(0, W), y: rand(0, LAKE * .9), r: rand(.5, 1.4), p: rand(0, 7), s: rand(.6, 2.2)
+      }));
+      buildMountains();
+      buildLakeMask();
+      initTreeScene();
+    }
+
+    /* ===================== mountains + pagoda ===================== */
+    function buildMountains() {
+      // jagged ridge by midpoint displacement
+      const N = 1024, h = new Float32Array(N + 1);
+      const keys = 8;
+      for (let i = 0; i <= keys; i++) {
+        const side = Math.abs(i / keys - .5) * 2;
+        h[Math.round(i * N / keys)] = rand(.25, 1) * (.55 + .6 * side);
+      }
+      let step = N / keys, rough = .5;
+      while (step > 1) {
+        const half = step / 2;
+        for (let i = half; i < N; i += step) h[i] = (h[i - half] + h[i + half]) / 2 + rand(-1, 1) * rough;
+        step = half; rough *= .58;
+      }
+      ridge = new Float32Array(W + 1);
+      const amp = H * .13, base = LAKE - H * .035;
+      for (let x = 0; x <= W; x++) {
+        const v = h[Math.min(N, Math.round(x / W * N))];
+        ridge[x] = base - Math.max(.08, v) * amp;
+      }
+      // a few sharp spires
+      for (let k = 0; k < 40; k++) {
+        const cx = rand(0, W) | 0, w = rand(4, 14), hh = rand(6, 26) * (H / 900);
+        for (let x = Math.max(0, cx - w); x <= Math.min(W, cx + w); x++)
+          ridge[x | 0] = Math.min(ridge[x | 0], ridge[cx] - hh * (1 - Math.abs(x - cx) / w));
+      }
+
+      front = mk(W, H); const f = front.getContext('2d');
+      mask = mk(W, LAKE); const m = mask.getContext('2d');
+
+      // silhouette
+      f.fillStyle = '#04050a';
+      f.beginPath(); f.moveTo(0, LAKE);
+      for (let x = 0; x <= W; x += 2) f.lineTo(x, ridge[x]);
+      f.lineTo(W, LAKE); f.closePath(); f.fill();
+
+      // dotted texture: dim blue base (front) and light-receiving mask
+      const count = (W * H / 55) | 0;
+      for (let i = 0; i < count; i++) {
+        const x = rand(0, W), top = ridge[x | 0];
+        const y = top + Math.pow(Math.random(), 1.8) * (LAKE - top);
+        const d = (y - top) / (LAKE - top + 1);          // 0 at ridge, 1 at base
+        const facet = .45 + .55 * Math.abs(Math.sin(x * .021 + Math.sin(x * .007) * 3 + y * .03));
+        const b = Math.pow(1 - d, 1.6) * facet;
+        const s = rand(1, 2.2);
+        f.fillStyle = `rgba(${70 + 40 * b | 0},${80 + 30 * b | 0},${150 + 60 * b | 0},${.05 + .35 * b})`;
+        f.fillRect(x, y, s, s);
+        m.fillStyle = `rgba(255,255,255,${.08 + .92 * b})`;
+        m.fillRect(x, y, s, s);
+      }
+
+      // pagoda (left)
+      const px = W * .085, tiers = 5, th = H * .032 * (M / H + .4), bw = th * 1.9;
+      let y = LAKE - H * .01;
+      const dot = (x, yy, c, a, s = 2) => { f.globalAlpha = a; f.fillStyle = c; f.fillRect(x, yy, s, s); };
+      // dark body
+      f.fillStyle = '#060406';
+      f.fillRect(px - bw * .45, y - th * tiers - th * .6, bw * .9, th * tiers + th * .6);
+      for (let t = 0; t < tiers; t++) {
+        const w = bw * (1 - t * .09), top = y - th;
+        // roof eave: curved dotted line
+        for (let k = -1; k <= 1; k += .04) {
+          const xx = px + k * w * .62, lift = Math.pow(Math.abs(k), 3) * th * .35;
+          dot(xx, top + th * .15 - lift, '#ff9a3c', .95);
+        }
+        // body edges + windows
+        for (let yy = top + th * .3; yy < y; yy += 3) {
+          dot(px - w * .38, yy, '#ffb055', .8); dot(px + w * .38, yy, '#ffb055', .8);
+        }
+        for (let k = -2; k <= 2; k++) dot(px + k * w * .14, top + th * .6, '#ffcf80', .9, 2.5);
+        y = top;
+      }
+      // spire
+      for (let yy = y - th * 1.2; yy < y; yy += 3) dot(px - 1, yy, '#ffcf80', .9);
+      dot(px - 2, y - th * 1.3, '#ff5030', 1, 3);
+      f.globalAlpha = 1;
+    }
+
+    /* Lake: separated from the shore by a dark gap, made of many short
+       horizontal light dashes whose colour comes from the (blurred) fireworks
+       and lit mountains above, flickering like ripples. */
+    let LK0, GR, lakeGrid, lg, lakeImg, dashes;
+    function buildLakeMask() {
+      LK0 = LAKE + Math.round(H * .03);
+      const lh = H - LK0;
+      GR = 20;
+      lakeGrid = mk(bl2.width, GR); lg = lakeGrid.getContext('2d');
+      lakeImg = lg.createImageData(bl2.width, GR);
+      dashes = [];
+      const rowH = Math.max(4, H / 220);
+      for (let y = 0; y < lh - 2; y += rowH) {
+        const v = y / lh;
+        for (let x = rand(0, 6); x < W;) {
+          const w = pick([2, 2, 3, 3, 4, 5, 6, 8, 10, 12]);
+          if (Math.random() < .8) dashes.push({
+            x, y: LK0 + y, w, h: Math.random() < .75 ? 2 : 3, v,
+            k: rand(.3, 1.5), ph: rand(0, 6.28), sp: rand(1.5, 6)
+          });
+          x += w + rand(1, 5);
+        }
+      }
+    }
+
+    /* ===================== fireworks ===================== */
+    const COL = {
+      white: [255, 245, 225], gold: [255, 200, 110], amber: [255, 160, 70],
+      red: [255, 70, 80], pink: [255, 130, 175], magenta: [255, 80, 220],
+      purple: [175, 110, 255], blue: [90, 140, 255], cyan: [90, 225, 255],
+      green: [90, 255, 150], yellow: [255, 235, 90],
+    };
+    const VIVID = ['red', 'pink', 'magenta', 'purple', 'blue', 'cyan', 'green', 'yellow', 'white'];
+    const MAIN = ['white', 'gold', 'pink', 'red', 'blue', 'gold', 'white'];
+
+    let parts = [], rockets = [], lights = [], timers = [];
+    const later = (t, fn) => timers.push({ t, fn });
+
+    function addLight(x, y, c, i, R, life) { lights.push({ x, y, c, i, i0: i, R, life, age: 0 }); }
+
+    // sphere-projected peony burst
+    function peony(x, y, R, c1, c2, n, o = {}) {
+      const D = o.drag ?? 1.25;
+      for (let i = 0; i < n; i++) {
+        // uniform direction on a sphere -> denser rim like real shells
+        const z = rand(-1, 1), a = rand(0, 6.2832), r = Math.sqrt(1 - z * z);
+        const sp = R * D * rand(.94, 1.04);
+        parts.push({
+          x, y, vx: Math.cos(a) * r * sp, vy: Math.sin(a) * r * sp,
+          age: -rand(0, .02), life: rand(o.life?.[0] ?? 2.2, o.life?.[1] ?? 3), drag: D, g: o.g ?? 28,
+          c1, c2: c2 || c1, s: o.size ?? 2, tw: o.tw ?? .5, trail: o.trail ?? 0
+        });
+      }
+      addLight(x, y, c1, o.light ?? Math.min(1, n / 600), R, (o.life?.[1] ?? 3) * .9);
+    }
+
+    const SHELLS = {
+      // big golden chrysanthemum with colourful inner spheres (the main clip shot)
+      grand(x, y) {
+        const R = M * rand(.3, .36);
+        const outer = pick([['white', 'amber'], ['gold', 'amber'], ['white', 'gold']]);
+        peony(x, y, R, COL[outer[0]], COL[outer[1]], 1100, { life: [3, 3.8], g: 32, size: 2.2, trail: .05, light: 1.2 });
+        const k = (rand(6, 10)) | 0, used = [];
+        for (let i = 0; i < k; i++) {
+          let px, py, ok = false, tries = 0;
+          while (!ok && tries++ < 30) {
+            const a = rand(0, 6.28), d = Math.sqrt(Math.random()) * R * .42;
+            px = x + Math.cos(a) * d; py = y + Math.sin(a) * d;
+            ok = used.every(u => Math.hypot(u[0] - px, u[1] - py) > R * .22);
+          }
+          used.push([px, py]);
+          const c = COL[pick(VIVID)];
+          later(rand(.25, .55), () => peony(px, py, R * rand(.14, .19), c, c, 90, { life: [1.8, 2.4], g: 18, size: 2.2, light: .35 }));
+        }
+      },
+      // golden willow / kamuro, long drooping trails
+      kamuro(x, y) {
+        const R = M * rand(.3, .36);
+        peony(x, y, R, COL.gold, [190, 110, 40], 650, { life: [4.2, 5.5], drag: 1.5, g: 42, size: 1.8, tw: 1, trail: .22, light: 1 });
+      },
+      peony(x, y, sc = 1) {
+        const a = pick(MAIN), b = Math.random() < .5 ? pick(MAIN) : a;
+        peony(x, y, M * rand(.14, .2) * sc, COL[a], COL[b], (520 * sc) | 0, { life: [2.2, 3], size: 2 });
+      },
+      ring(x, y) {      // peony with a few coloured cores in middle
+        const R = M * rand(.2, .25), c = pick(['blue', 'white', 'pink', 'gold']);
+        peony(x, y, R, COL[c], COL[c], 700, { life: [2.4, 3.2], size: 2 });
+        for (let i = 0; i < 4; i++) {
+          const cc = COL[pick(VIVID)], a = rand(0, 6.28), d = rand(0, R * .35);
+          later(rand(.2, .45), () => peony(x + Math.cos(a) * d, y + Math.sin(a) * d, R * .2, cc, cc, 70, { life: [1.6, 2.2], g: 18, light: .25 }));
+        }
+      },
+    };
+
+    function launch(type, x, y, delay = 0, arg) {
+      rockets.push({ x, y: LAKE - H * .04, tx: x + rand(-15, 15), ty: y, t: 0, T: rand(1.1, 1.5), delay, type, arg });
+    }
+
+    /* ===================== show program (loops forever) ===================== */
+    let nextAct = 1e9;          // random show starts only after the New Year story
+    function program() {
+      const cx = W / 2, top = H * .28;
+      const acts = [
+        () => { launch('grand', cx + rand(-W * .08, W * .08), top + rand(-10, 25)); return 3.6; },
+        () => { launch('kamuro', cx + rand(-W * .1, W * .1), top + rand(-10, 30)); return 3.4; },
+        () => { // three at once: left / centre / right
+          launch('peony', W * .2, H * rand(.33, .4), 0, .9);
+          launch('peony', W * .5, H * rand(.24, .3), .15, 1.1);
+          launch('peony', W * .8, H * rand(.3, .38), .3, .9);
+          return 2.4;
+        },
+        () => { launch('ring', cx + rand(-W * .15, W * .15), H * rand(.28, .34)); launch('peony', rand(W * .1, W * .3), H * .4, .4, .7); return 2.6; },
+        () => { // salvo of many
+          const n = (rand(5, 9)) | 0;
+          for (let i = 0; i < n; i++) launch('peony', W * (.1 + .8 * i / (n - 1)), H * rand(.25, .45), rand(0, 1), rand(.55, .8));
+          return 3;
+        },
+        () => { // grand + flanking peonies
+          launch('grand', cx, top);
+          launch('peony', W * .15, H * .36, .6, .75); launch('peony', W * .85, H * .34, .9, .75);
+          return 4;
+        },
+      ];
+      const w = [3, 2, 2, 2, 1.5, 1.5];
+      let r = Math.random() * w.reduce((a, b) => a + b), i = 0;
+      while ((r -= w[i]) > 0) i++;
+      return acts[i]() * rand(.75, 1);
+    }
+
+    /* ===================== New Year story: countdown -> burst -> text -> fall ===================== */
+    const FONT = '"Lobster", "Segoe Script", "Brush Script MT", Georgia, serif';
+    const COUNT_FROM = 5;
+    const SHOW_GAP = 8;          // seconds of free fireworks show after the countdown, before the text
+    let story = null, glyphs = [], digitDots = [], bigRocket = null;
+
+    function fitFont(c, text, maxW, maxH) {
+      let size = maxH;
+      c.font = `italic bold ${size}px ${FONT}`;
+      const w = c.measureText(text).width;
+      if (w > maxW) size *= maxW / w;
+      return `italic bold ${size | 0}px ${FONT}`;
+    }
+
+    // render text on an offscreen canvas and return dot positions inside the letters
+    function sampleText(items, step) {
+      const c = mk(W, H).getContext('2d', { willReadFrequently: true });
+      c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fff';
+      const out = [];
+      for (const it of items) {
+        c.clearRect(0, 0, W, H);
+        c.font = fitFont(c, it.text, it.maxW, it.maxH);
+        c.fillText(it.text, it.x, it.y);
+        const d = c.getImageData(0, 0, W, H).data;
+        let minX = W, maxX = 0;
+        const pts = [];
+        for (let y = 0; y < H; y += step) for (let x = 0; x < W; x += step) {
+          const jx = x + rand(-.35, .35) * step, jy = y + rand(-.35, .35) * step;
+          if (d[((jy | 0) * W + (jx | 0)) * 4 + 3] > 120) { pts.push([jx, jy]); minX = Math.min(minX, jx); maxX = Math.max(maxX, jx); }
+        }
+        for (const p of pts) out.push({ tx: p[0], ty: p[1], col: it.col, k: (p[0] - minX) / Math.max(1, maxX - minX), group: it.group });
+      }
+      return out;
+    }
+
+    function startStory() {
+      story = { t: 0, digit: -1, burst: false, cloud: false, fell: false, pops: 0 };
+      glyphs = []; digitDots = [];
+      rockets = []; parts = []; timers = []; lights = [];   // clean, quiet sky before the countdown
+      nextAct = 1e9;
+      fc.clearRect(0, 0, W, H);
+      const CX = W / 2, CY = H * .36;
+      bigRocket = null;
+      if (document.fonts) document.fonts.load(`80px Lobster`).catch(() => { });
+    }
+
+    function makeDigit(n) {
+      const step = Math.max(3, M / 150);
+      digitDots = sampleText([{ text: String(n), x: W / 2, y: H * .36, maxW: W * .5, maxH: Math.min(H * .34, W * .45), col: COL.gold, group: 0 }], step)
+        .map(p => ({ x: p.tx, y: p.ty, a0: rand(0, .15), ph: rand(0, 7), s: step * rand(.5, .8) }));
+    }
+
+    function makeText() {
+      const CX = W / 2, CY = H * .36, R = M * .22;
+      const step = Math.max(3.4, M / 165);
+      const pts = sampleText([
+        { text: 'Happy New Year', x: CX, y: H * .19, maxW: W * .9, maxH: Math.min(H * .13, W * .15), col: [235, 230, 220], group: 0 },
+        { text: '2027', x: CX, y: H * .43, maxW: W * .86, maxH: Math.min(H * .3, W * .36), col: [255, 205, 110], group: 1 },
+      ], step);
+      glyphs = pts.map(p => {
+        // "2027" sparkles in from the centre outwards, "Happy New Year" is written left -> right
+        const dc = Math.min(1, Math.hypot(p.tx - CX, (p.ty - H * .43) * 1.6) / (W * .43));
+        return {
+          x: p.tx, y: p.ty, tx: p.tx, ty: p.ty, col: p.col,
+          go: p.group === 0 ? .9 + p.k * 1.8 + rand(0, .15) : dc * 1.1 + rand(0, .35),
+          s: Math.max(1.3, step * rand(.32, .48)), ph: rand(0, 7), state: 0, fvy: 0, life: rand(3, 5), fa: 0
+        };
+      });
+    }
+
+    const easeIO = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+    function updateStory(dt) {
+      if (!story) return false;
+      const s = story; s.t += dt;
+      const T0 = COUNT_FROM;
+
+      /* countdown digits 5 4 3 2 1 */
+      const di = Math.floor(s.t);
+      if (s.t < T0 && di !== s.digit) { s.digit = di; makeDigit(COUNT_FROM - di); }
+      if (s.t < T0) {
+        const lt = s.t - di;
+        for (const p of digitDots) {
+          let a = Math.min(1, Math.max(0, (lt - p.a0) / .12));
+          if (lt > .78) a *= 1 - (lt - .78) / .22;
+          a *= .65 + .35 * Math.sin(time * 9 + p.ph);
+          const y = p.y + (lt > .78 ? (lt - .78) * 40 : 0);
+          fc.fillStyle = `rgba(255,${200 + 30 * Math.sin(p.ph) | 0},110,${a})`;
+          fc.fillRect(p.x - p.s / 2, y - p.s / 2, p.s, p.s);
+        }
+      } else digitDots = [];
+
+      /* slow rocket climbing during the countdown */
+      if (bigRocket && s.t < T0) {
+        const k = s.t / bigRocket.T, e = 1 - Math.pow(1 - k, 1.6);
+        bigRocket.cx = bigRocket.x + Math.sin(s.t * 3) * 2;
+        bigRocket.cy = bigRocket.y0 + (bigRocket.y1 - bigRocket.y0) * e;
+        fc.fillStyle = '#fff'; fc.fillRect(bigRocket.cx - 1.5, bigRocket.cy - 1.5, 3, 4);
+        for (let i = 0; i < 3; i++) parts.push({
+          x: bigRocket.cx + rand(-2, 2), y: bigRocket.cy + 3, vx: rand(-10, 10), vy: rand(20, 60), age: 0, life: rand(.4, 1),
+          drag: 1.5, g: 20, c1: COL.gold, c2: COL.amber, s: 1.5, tw: 1, trail: 0
+        });
+      } else if (bigRocket) bigRocket = null;
+
+      /* midnight: big chrysanthemum with coloured satellites */
+      if (!s.burst && s.t >= T0) {
+        s.burst = true;
+        SHELLS.grand(W / 2, H * .36);
+        addLight(W / 2, H * .36, COL.white, 1.6, M * .4, 3);
+        nextAct = 1.6;
+      }
+      const TEXT_AT = T0 + SHOW_GAP;
+      // free show: let the random program run, but stop launching a bit before the text
+      if (s.t >= T0 && s.t < TEXT_AT - 3.2) return false;
+      /* second big shell whose glitter becomes the text */
+      if (!s.burst2 && s.t >= TEXT_AT - 2.6) {
+        s.burst2 = true;
+        launch('grand', W / 2, H * .34);
+        launch('peony', W * .18, H * .3, .5, .7);
+        launch('peony', W * .82, H * .3, .7, .7);
+      }
+      if (!s.cloud && s.t >= TEXT_AT) { s.cloud = true; makeText(); }
+
+      if (glyphs.length) {
+        const lt = s.t - TEXT_AT;
+        const fallAt = 9.5;
+        // coloured shells popping around the text while it is held
+        const popTimes = [2.6, 3.4, 4.2, 5, 5.8, 6.6, 7.4];
+        while (s.pops < popTimes.length && lt >= popTimes[s.pops]) {
+          const spots = [[.12, .1], [.88, .1], [.15, .62], [.85, .6], [.5, .06], [.08, .35], [.92, .38]];
+          const sp = spots[s.pops], c = COL[['red', 'blue', 'gold', 'magenta', 'green', 'pink', 'cyan'][s.pops]];
+          peony(W * sp[0], H * sp[1], M * rand(.08, .11), c, c, 260, { life: [1.6, 2.2], g: 20, size: 2, light: .5 });
+          s.pops++;
+        }
+        for (const p of glyphs) {
+          if (lt < fallAt) {
+            if (lt < p.go) continue;              // not revealed yet
+            const k = lt - p.go;
+            let a = Math.min(1, k / .35) * (.4 + .35 * Math.sin(time * 6 + p.ph));
+            if (Math.random() < .04) a = .9;       // random glint
+            const sz = p.s * (k < .15 ? 2.2 - k * 8 : 1);   // small spark pop when it appears
+            fc.fillStyle = `rgba(${p.col[0]},${p.col[1]},${p.col[2]},${a})`;
+            fc.fillRect(p.x - sz / 2, p.y - sz / 2, sz, sz);
+          } else {                                 // finale: everything falls with long streaks
+            if (p.state === 0) {
+              p.state = 1; p.fa = 0;
+              p.drop = Math.random() < .22;                  // only some dots become rain drops -> clearly separated
+              p.delay = rand(0, 1.2);
+              p.fvy = rand(5, 45); p.fvx = rand(-3, 3); p.gg = rand(35, 85);
+              p.life = p.drop ? rand(3.5, 5.5) : rand(.3, .9);
+              p.hx = p.x; p.hy = p.y;                        // where the trail starts
+            }
+            if ((p.delay -= dt) > 0) {                     // still glittering in the letter
+              const a = .4 + .35 * Math.sin(time * 6 + p.ph);
+              fc.fillStyle = `rgba(${p.col[0]},${p.col[1]},${p.col[2]},${a})`;
+              fc.fillRect(p.x - p.s / 2, p.y - p.s / 2, p.s, p.s);
+              continue;
+            }
+            p.fa += dt;
+            if (!p.drop) {                                 // non-drops sparkle out where they are
+              const a = Math.max(0, 1 - p.fa / p.life) * (Math.random() < .5 ? 1 : .2);
+              fc.fillStyle = `rgba(${p.col[0]},${p.col[1]},${p.col[2]},${a})`;
+              fc.fillRect(p.x - p.s / 2, p.y - p.s / 2, p.s * .7, p.s * .7);
+              continue;
+            }
+            p.fvy += p.gg * dt;
+            p.x += p.fvx * dt; p.y += p.fvy * dt;
+            const a = Math.max(0, 1 - p.fa / p.life);
+            if (a <= 0 || p.y > LAKE) continue;
+            // thin fading trail behind the drop (no wider than 1px so drops stay distinct)
+            const len = Math.min(p.y - p.hy, p.fvy * 1.1 + 20, H * .28);
+            const gr = fc.createLinearGradient(p.x, p.y - len, p.x, p.y);
+            gr.addColorStop(0, 'rgba(0,0,0,0)');
+            gr.addColorStop(1, `rgba(${p.col[0]},${p.col[1] * .85 | 0},${p.col[2] * .6 | 0},${a * .22})`);
+            fc.strokeStyle = gr; fc.lineWidth = .8;
+            fc.beginPath(); fc.moveTo(p.x, p.y - len); fc.lineTo(p.x, p.y); fc.stroke();
+            // bright head
+            const tw = Math.random() < .15 ? .4 : 1;
+            fc.fillStyle = `rgba(255,248,230,${a * tw})`;
+            fc.fillRect(p.x - 1, p.y - 1, 2, 2);
+          }
+        }
+        if (lt >= fallAt) glyphs = glyphs.filter(p => p.fa < p.life && p.y <= LAKE);
+        if (lt > fallAt + 1 && !glyphs.length) { story = null; nextAct = 1; return false; }
+        // keep the scene lit by the text
+        if (lt < fallAt) { lights = lights.filter(L => !L.text); lights.push({ x: W / 2, y: H * .33, c: COL.gold, i: .22, i0: .22, R: M * .35, life: 1e9, age: 0, text: true }); }
+        else lights = lights.filter(L => !L.text);
+      }
+      return true;     // story running -> pause the random show
+    }
+
+    /* ===================== Christmas Tree Intro (3D rotating ASCII tree) ===================== */
+    const TREE_DURATION = 19.5;   // total seconds before transitioning to New Year countdown
+    const TREE_FADE = 1.6;        // smooth fade-out into the Hanabi night sky
+    let mode = 'tree';            // 'tree' -> 'hanabi'
+    let treeT = 0;
+
+    // 3D point cloud data (built once, independent of viewport size)
+    // kind: 0 = trunk, 1 = pine, 2 = garland, 3 = bulb, 4 = glass bauble
+    const TREE_PTS = [];
+    (function buildTreeModel() {
+      // deterministic-ish seeded PRNG so tree always looks balanced & gorgeous
+      let seed = 20271225;
+      const sr = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+      const sRand = (a, b) => a + sr() * (b - a);
+      const sPick = a => a[(sr() * a.length) | 0];
+
+      const surfaceR = (u, th) => {
+        const base = 0.44 * Math.pow(Math.max(0, 1 - u), 0.9);
+        const tierPos = (u * 6.0) % 1;
+        const tierIdx = Math.floor(u * 6.0);
+        const tierMod = 0.80 + 0.25 * Math.pow(1 - tierPos, 0.72);
+        const lobe = 0.89 + 0.11 * Math.sin(th * 7 + tierIdx * 1.9) + 0.05 * Math.cos(th * 13 + u * 18);
+        return base * tierMod * lobe;
+      };
+
+      // 0) Trunk (y: 0.00 -> 0.10)
+      for (let i = 0; i < 420; i++) {
+        const y = sRand(0, 0.105);
+        const th = sRand(0, Math.PI * 2);
+        const r = 0.036 * sRand(0.82, 1.0);
+        const nx = Math.cos(th), nz = Math.sin(th);
+        const shade = sRand(0.82, 1.08);
+        TREE_PTS.push({
+          x: nx * r, y, z: nz * r, nx, ny: 0, nz,
+          kind: 0, ch: sPick(['H', 'H', 'H', '|', '#']),
+          r: (162 * shade) | 0, g: (88 * shade) | 0, b: (46 * shade) | 0,
+          born: 0.15 + (y / 0.105) * 0.55, ph: sRand(0, 6.28), sp: 1
+        });
+      }
+
+      // 1) Pine foliage (y: 0.08 -> 0.94, 6 lush scalloped tiers)
+      const PINE_CHARS = ['X', 'x', 'V', 'v', 'W', '%', '&', 'X', 'v', 'x'];
+      for (let i = 0; i < 14500; i++) {
+        // bias slightly more points toward wider lower tiers for uniform screen density
+        const u = 1 - Math.sqrt(sr());
+        const y = 0.08 + u * 0.86;
+        const th = sRand(0, Math.PI * 2);
+        const R = surfaceR(u, th);
+        const depth = Math.pow(sr(), 0.35);          // mostly near surface, some interior depth
+        const r = R * (0.68 + 0.32 * depth);
+        // subtle branch tip droop at bottom of each tier
+        const droop = (1 - ((u * 6.0) % 1)) * 0.012 * depth;
+        const nx = Math.cos(th) * 0.92, nz = Math.sin(th) * 0.92, ny = 0.38;
+        const tone = 0.65 + 0.45 * depth;
+        TREE_PTS.push({
+          x: Math.cos(th) * r, y: Math.max(0.055, y - droop), z: Math.sin(th) * r,
+          nx, ny, nz, kind: 1, ch: sPick(PINE_CHARS),
+          r: (28 + 34 * tone + sRand(-8, 8)) | 0,
+          g: (108 + 72 * tone + sRand(-12, 12)) | 0,
+          b: (36 + 32 * tone + sRand(-8, 8)) | 0,
+          born: 0.72 + u * 4.55 + sRand(-0.07, 0.07), ph: sRand(0, 6.28), sp: 1
+        });
+      }
+
+      // 2) Golden spiral garlands (wrapping 6.2 turns up the tree)
+      const GAR_CHARS = ['~', '-', '+', '=', '*', 'o', '~', '-'];
+      const turns = 6.2;
+      for (let i = 0; i < 1350; i++) {
+        const u = i / 1350;
+        const y = 0.08 + u * 0.82;
+        const th = u * turns * Math.PI * 2;
+        const R = surfaceR(u, th) * 1.035;
+        // subtle drape oscillation
+        const sag = Math.sin(th * 5) * 0.008;
+        const nx = Math.cos(th), nz = Math.sin(th);
+        for (let k = -1; k <= 1; k++) {
+          if (k !== 0 && sr() > 0.55) continue;
+          const dy = k * 0.0065 + sRand(-0.002, 0.002);
+          TREE_PTS.push({
+            x: nx * R, y: y + sag + dy, z: nz * R, nx, ny: 0.25, nz,
+            kind: 2, ch: sPick(GAR_CHARS),
+            r: (225 + sRand(-15, 20)) | 0, g: (165 + sRand(-15, 20)) | 0, b: (68 + sRand(-12, 15)) | 0,
+            born: 5.35 + u * 3.5 + sRand(-0.05, 0.05), ph: sRand(0, 6.28), sp: 1
+          });
+        }
+      }
+
+      // 3) Twinkling fairy light bulbs (along garlands + tucked across branches)
+      for (let i = 0; i < 165; i++) {
+        const u = i / 165;
+        const y = 0.08 + u * 0.82;
+        const th = u * turns * Math.PI * 2 + sRand(-0.08, 0.08);
+        const R = surfaceR(u, th) * 1.055;
+        const sag = Math.sin(th * 5) * 0.008;
+        const nx = Math.cos(th), nz = Math.sin(th);
+        const warm = sr() < 0.82;
+        TREE_PTS.push({
+          x: nx * R, y: y + sag, z: nz * R, nx, ny: 0.2, nz,
+          kind: 3, ch: '*',
+          r: warm ? 255 : 225, g: warm ? 205 : 235, b: warm ? 115 : 255,
+          born: 5.55 + u * 3.55 + sRand(-0.06, 0.06), ph: sRand(0, 6.28), sp: sRand(2.4, 5.2)
+        });
+      }
+      for (let i = 0; i < 85; i++) {
+        const u = 1 - Math.sqrt(sr()) * 0.94;
+        const y = 0.09 + u * 0.81;
+        const th = sRand(0, Math.PI * 2);
+        const R = surfaceR(u, th) * 1.04;
+        const nx = Math.cos(th), nz = Math.sin(th);
+        TREE_PTS.push({
+          x: nx * R, y, z: nz * R, nx, ny: 0.2, nz,
+          kind: 3, ch: '*',
+          r: 255, g: 210, b: 120,
+          born: 6.0 + u * 3.3 + sRand(-0.1, 0.1), ph: sRand(0, 6.28), sp: sRand(2.2, 5.0)
+        });
+      }
+
+      // 4) 3D Glass baubles / ornaments (ruby red, amber gold, ice silver-blue)
+      const BAUBLE_COLS = [
+        [235, 38, 52], [235, 38, 52], [220, 32, 46],   // red (most prominent)
+        [248, 165, 42], [240, 148, 35],                // warm gold/amber
+        [185, 212, 248]                                // silver-ice blue
+      ];
+      const nBaubles = 42;
+      for (let b = 0; b < nBaubles; b++) {
+        const u = 0.06 + (b / nBaubles) * 0.78;
+        const th = b * 2.39996 + sRand(-0.18, 0.18);   // golden-angle distribution
+        const R = surfaceR(u, th) * 1.02;
+        const bx = Math.cos(th) * R, by = 0.07 + u * 0.84, bz = Math.sin(th) * R;
+        const col = sPick(BAUBLE_COLS);
+        const br = sRand(0.021, 0.027);                // small spherical bauble
+        const bBorn = 8.2 + u * 2.9 + sRand(-0.1, 0.1);
+        for (let k = 0; k < 28; k++) {
+          const z0 = sRand(-1, 1), a0 = sRand(0, Math.PI * 2), rr = Math.sqrt(1 - z0 * z0);
+          const nx = Math.cos(a0) * rr, ny = z0, nz = Math.sin(a0) * rr;
+          TREE_PTS.push({
+            x: bx + nx * br, y: by + ny * br, z: bz + nz * br,
+            nx, ny, nz, kind: 4, ch: sPick(['@', 'O', '0', '@', '0']),
+            r: col[0], g: col[1], b: col[2],
+            born: bBorn, ph: sRand(0, 6.28), sp: 1
+          });
+        }
+      }
+    })();
+
+    // Star crown ASCII art pattern (matches the iconic 5-pointed star in the clip)
+    const STAR_ART = [
+      '      *      ',
+      '     #*#     ',
+      '    *###*    ',
+      '**###@@@###**',
+      '  *##@@@##*  ',
+      '   *#@@@#*   ',
+      '   *#####*   ',
+      '  **  *  **  '
+    ];
+    const BULB_GLYPHS = ['.', '+', '*', 'o', 'O', '@'];
+
+    // Screen grid, snow, and buffers for the Christmas Tree scene
+    let tCellH, tCellW, tCols, tRows, tGroundRow;
+    let tZBuf, tIdxBuf, tGroundCv, tSnow = [], tGlowCv, tGlowCtx;
+
+    function initTreeScene() {
+      tCellH = Math.max(9, Math.min(18, Math.round(H / 58)));
+      tCellW = Math.max(6, Math.round(tCellH * 0.6));
+      tCols = Math.ceil(W / tCellW);
+      tRows = Math.ceil(H / tCellH);
+      tGroundRow = Math.floor(tRows * 0.64);
+      tZBuf = new Float32Array(tCols * tRows);
+      tIdxBuf = new Int32Array(tCols * tRows);
+
+      // Low-res glow layer for crisp ASCII + dreamy lamp/frost/star halo
+      tGlowCv = mk(Math.max(1, W / 2), Math.max(1, H / 2));
+      tGlowCtx = tGlowCv.getContext('2d');
+
+      // Pre-render the subtle dotted snowy ground plane
+      tGroundCv = mk(W, H);
+      const gc = tGroundCv.getContext('2d');
+      gc.font = `bold ${tCellH}px Consolas, "Courier New", monospace`;
+      gc.textAlign = 'left'; gc.textBaseline = 'top';
+      for (let r = tGroundRow; r < tRows; r++) {
+        const depth = (r - tGroundRow) / Math.max(1, tRows - tGroundRow);
+        const y = r * tCellH;
+        for (let c = 0; c < tCols; c++) {
+          const rnd = Math.random();
+          if (rnd < 0.78) {
+            const a = 0.14 + depth * 0.18 + (rnd < 0.1 ? 0.12 : 0);
+            gc.fillStyle = `rgba(175,195,220,${a.toFixed(2)})`;
+            gc.fillText(rnd < 0.08 ? '-' : '.', c * tCellW, y);
+          }
+        }
+      }
+
+      // Falling ASCII snowflakes (3 parallax layers)
+      const nSnow = Math.max(120, Math.floor((W * H) / 3600));
+      tSnow = Array.from({ length: nSnow }, () => {
+        const layer = Math.random();
+        return {
+          x: rand(0, W), y: rand(0, H),
+          vy: layer < 0.55 ? rand(18, 36) : layer < 0.85 ? rand(40, 68) : rand(75, 115),
+          vx: rand(-10, 14), ph: rand(0, 6.28),
+          ch: layer < 0.5 ? '.' : layer < 0.82 ? '+' : '*',
+          bright: layer >= 0.82,
+          a: layer < 0.5 ? rand(0.28, 0.55) : layer < 0.82 ? rand(0.5, 0.8) : rand(0.8, 1.0)
+        };
+      });
+    }
+
+    function startTreeIntro() {
+      mode = 'tree';
+      treeT = 0;
+      story = null; glyphs = []; digitDots = []; bigRocket = null;
+      rockets = []; parts = []; timers = []; lights = [];
+      nextAct = 1e9;
+      fc.clearRect(0, 0, W, H);
+      hintEl.textContent = 'Space = ข้ามไปนับถอยหลังปีใหม่ · Enter = เริ่มใหม่ทั้งหมด';
+    }
+
+    let hanabiDelay = 0;
+    function enterHanabi() {
+      mode = 'hanabi';
+      hanabiDelay = 0.7;
+      story = null; glyphs = []; digitDots = []; bigRocket = null;
+      rockets = []; parts = []; timers = []; lights = [];
+      nextAct = 1e9;
+      fc.clearRect(0, 0, W, H);
+      hintEl.textContent = 'คลิก = ยิงพลุ · Space = ชุดใหญ่ · R = นับถอยหลังใหม่ · Enter = เริ่มใหม่ตั้งแต่ต้นคริสต์มาส';
+    }
+
+    function renderTreeScene(dt) {
+      treeT += dt;
+      if (treeT >= TREE_DURATION + TREE_FADE) { enterHanabi(); return; }
+
+      const fadeOut = treeT > TREE_DURATION ? Math.max(0, 1 - (treeT - TREE_DURATION) / TREE_FADE) : 1;
+
+      // Dark winter sky background
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#020306';
+      ctx.fillRect(0, 0, W, H);
+
+      // Subtle dotted snowy ground
+      ctx.globalAlpha = fadeOut;
+      ctx.drawImage(tGroundCv, 0, 0);
+
+      // Prepare glow canvas (half res)
+      tGlowCtx.clearRect(0, 0, tGlowCv.width, tGlowCv.height);
+      const gxScale = tGlowCv.width / W, gyScale = tGlowCv.height / H;
+
+      ctx.font = `bold ${tCellH}px Consolas, "Courier New", monospace`;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+
+      // Update & draw falling snow (background layer)
+      for (const s of tSnow) {
+        s.y += s.vy * dt;
+        s.x += (s.vx + Math.sin(treeT * 0.9 + s.ph) * 14) * dt;
+        if (s.y > H) { s.y = -tCellH; s.x = rand(0, W); }
+        if (s.x < 0) s.x += W; else if (s.x >= W) s.x -= W;
+        const tw = 0.72 + 0.28 * Math.sin(treeT * 3.5 + s.ph);
+        const colX = ((s.x / tCellW) | 0) * tCellW, rowY = ((s.y / tCellH) | 0) * tCellH;
+        const a = s.a * tw * fadeOut;
+        ctx.fillStyle = s.bright ? `rgba(235,245,255,${a.toFixed(2)})` : `rgba(170,192,220,${a.toFixed(2)})`;
+        ctx.fillText(s.ch, colX, rowY);
+        if (s.bright) {
+          tGlowCtx.fillStyle = `rgba(210,230,255,${(a * 0.45).toFixed(2)})`;
+          tGlowCtx.beginPath();
+          tGlowCtx.arc((colX + tCellW * 0.5) * gxScale, (rowY + tCellH * 0.5) * gyScale, Math.max(2, tCellH * 0.25), 0, 6.283);
+          tGlowCtx.fill();
+        }
+      }
+
+      // Project 3D Christmas Tree points into ASCII cell Z-buffer
+      tZBuf.fill(-1e9);
+      tIdxBuf.fill(-1);
+
+      const angle = treeT * 0.36;                   // smooth 3D rotation around Y-axis
+      const cosA = Math.cos(angle), sinA = Math.sin(angle);
+      const pitch = 0.17;                           // slight downward camera tilt -> curved garlands
+      const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+
+      // Scale tree so it occupies ~84% of viewport height and fits comfortably in width
+      const treeH = Math.min(H * 0.80, W * 0.94);
+      const baseY = H * 0.945;
+      const centerX = W * 0.5;
+      const camD = 2.6;
+
+      for (let i = 0, len = TREE_PTS.length; i < len; i++) {
+        const p = TREE_PTS[i];
+        if (treeT < p.born) continue;
+
+        // Rotate around Y
+        const rx = p.x * cosA - p.z * sinA;
+        const rz0 = p.x * sinA + p.z * cosA;
+        // Apply slight camera pitch around tree mid-height (y = 0.46)
+        const yc = p.y - 0.46;
+        const ry = yc * cosP - rz0 * sinP + 0.46;
+        const rz = yc * sinP + rz0 * cosP;
+
+        const persp = camD / (camD - rz);
+        const sx = centerX + rx * treeH * persp;
+        const sy = baseY - ry * treeH * persp;
+
+        const col = (sx / tCellW) | 0;
+        const row = (sy / tCellH) | 0;
+        if (col < 0 || col >= tCols || row < 0 || row >= tRows) continue;
+
+        // Slight Z bias so garlands, bulbs, and baubles sit cleanly over pine needles
+        const zVal = rz + (p.kind >= 2 ? 0.015 : 0) + (p.kind === 3 ? 0.012 : 0);
+        const cell = row * tCols + col;
+        if (zVal > tZBuf[cell]) {
+          tZBuf[cell] = zVal;
+          tIdxBuf[cell] = i;
+        }
+      }
+
+      // Directional sunlight vector (upper-front-left, matching the clip)
+      const lx = -0.38, ly = 0.52, lz = 0.76;
+
+      // Render visible ASCII cells + accumulate glow/lamp halo
+      for (let row = 0; row < tRows; row++) {
+        const py = row * tCellH;
+        const rowOff = row * tCols;
+        for (let col = 0; col < tCols; col++) {
+          const idx = tIdxBuf[rowOff + col];
+          if (idx < 0) continue;
+          const p = TREE_PTS[idx];
+          const age = treeT - p.born;
+
+          // Rotate normal for 3D shading & glass specular shimmer
+          const rnx = p.nx * cosA - p.nz * sinA;
+          const rnz = p.nx * sinA + p.nz * cosA;
+          const ndotl = Math.max(0, rnx * lx + p.ny * ly + rnz * lz);
+
+          let ch = p.ch;
+          let R = p.r, G = p.g, B = p.b;
+          let glow = 0;
+
+          if (p.kind === 0) {                      // trunk
+            const lvl = 0.45 + 0.65 * ndotl;
+            R *= lvl; G *= lvl; B *= lvl;
+          } else if (p.kind === 1) {               // pine needles
+            const lvl = 0.36 + 0.84 * ndotl;
+            R *= lvl; G *= lvl; B *= lvl;
+          } else if (p.kind === 2) {               // golden garland
+            const lvl = 0.55 + 0.65 * ndotl;
+            R *= lvl; G *= lvl; B *= lvl;
+            glow = 0.14 * ndotl;
+          } else if (p.kind === 3) {               // twinkling fairy bulb
+            const pulse = Math.pow(0.5 + 0.5 * Math.sin(treeT * p.sp + p.ph), 1.6);
+            ch = BULB_GLYPHS[Math.min(5, (pulse * 6) | 0)];
+            const lvl = 0.75 + 0.65 * pulse;
+            R = Math.min(255, R * lvl + pulse * 40);
+            G = Math.min(255, G * lvl + pulse * 45);
+            B = Math.min(255, B * lvl + pulse * 95);
+            glow = 0.25 + 0.85 * pulse;
+          } else if (p.kind === 4) {               // glass bauble with specular shimmer
+            const lvl = 0.48 + 0.72 * ndotl;
+            const spec = Math.pow(ndotl, 7) * 190;
+            R = Math.min(255, R * lvl + spec);
+            G = Math.min(255, G * lvl + spec);
+            B = Math.min(255, B * lvl + spec);
+            glow = spec > 45 ? 0.38 : 0.10;
+          }
+
+          // Frost wave on newly born cells: bright white glowing '#' that melts into true color
+          const frostDur = p.kind === 1 ? 0.85 : 0.6;
+          const fresh = age < frostDur ? Math.pow(1 - age / frostDur, 1.35) : 0;
+          if (fresh > 0.34) ch = '#';
+          if (fresh > 0) {
+            R += (255 - R) * fresh;
+            G += (255 - G) * fresh;
+            B += (255 - B) * fresh;
+            glow = Math.max(glow, 0.95 * fresh);
+          }
+
+          const px = col * tCellW;
+          ctx.fillStyle = `rgba(${R | 0},${G | 0},${B | 0},${fadeOut.toFixed(2)})`;
+          ctx.fillText(ch, px, py);
+
+          if (glow > 0.12) {
+            const rad = (p.kind === 3 ? tCellH * (0.45 + glow * 0.65) : tCellH * (0.35 + fresh * 0.45)) * gxScale;
+            tGlowCtx.fillStyle = `rgba(${R | 0},${G | 0},${B | 0},${Math.min(1, glow * 0.65 * fadeOut).toFixed(2)})`;
+            tGlowCtx.beginPath();
+            tGlowCtx.arc((px + tCellW * 0.5) * gxScale, (py + tCellH * 0.5) * gyScale, Math.max(1.8, rad), 0, 6.283);
+            tGlowCtx.fill();
+          }
+        }
+      }
+
+      // Golden ASCII Star Crown at apex (appears at t = 11.4s with bright frost bloom)
+      const STAR_AT = 11.4;
+      if (treeT >= STAR_AT) {
+        const sAge = treeT - STAR_AT;
+        const sGrow = Math.min(1, sAge / 0.55);
+        const sFresh = sAge < 0.7 ? Math.pow(1 - sAge / 0.7, 1.6) : 0;
+        const sPulse = 0.85 + 0.15 * Math.sin(treeT * 4.2);
+
+        // Apex screen position
+        const yc = 0.965 - 0.46;
+        const apexY = baseY - (yc * cosP + 0.46) * treeH * (camD / (camD - yc * sinP));
+        const starRows = STAR_ART.length, starCols = STAR_ART[0].length;
+        const baseCol = Math.round(centerX / tCellW - starCols / 2);
+        const baseRow = Math.round(apexY / tCellH - starRows + 1.5);
+
+        for (let sr = 0; sr < starRows; sr++) {
+          const line = STAR_ART[sr];
+          for (let sc = 0; sc < starCols; sc++) {
+            let ch = line[sc];
+            if (ch === ' ') continue;
+            // Bloom outward from star center
+            const dist = Math.hypot((sc - starCols / 2) * 0.6, sr - starRows / 2) / 4.2;
+            if (dist > sGrow) continue;
+            const isCore = ch === '@';
+            const isMid = ch === '#';
+            let R = 255, G = isCore ? 250 : isMid ? 232 : 210, B = isCore ? 210 : isMid ? 125 : 85;
+            if (sFresh > 0.34) ch = '#';
+            if (sFresh > 0) {
+              R += (255 - R) * sFresh; G += (255 - G) * sFresh; B += (255 - B) * sFresh;
+            }
+            const px = (baseCol + sc) * tCellW, py = (baseRow + sr) * tCellH;
+            const tw = (0.85 + 0.15 * Math.sin(treeT * 7 + sc * 1.7 + sr * 2.3)) * sPulse;
+            ctx.fillStyle = `rgba(${(R * tw) | 0},${(G * tw) | 0},${(B * tw) | 0},${fadeOut.toFixed(2)})`;
+            ctx.fillText(ch, px, py);
+
+            tGlowCtx.fillStyle = `rgba(255,225,115,${(0.55 * sPulse * fadeOut).toFixed(2)})`;
+            tGlowCtx.beginPath();
+            tGlowCtx.arc((px + tCellW * 0.5) * gxScale, (py + tCellH * 0.5) * gyScale, Math.max(2.5, tCellH * 0.65 * gxScale), 0, 6.283);
+            tGlowCtx.fill();
+          }
+        }
+        // Soft radial halo centered on the star
+        const haloR = tCellH * 5.2 * sGrow;
+        const hg = ctx.createRadialGradient(centerX, apexY - tCellH * 2.8, 0, centerX, apexY - tCellH * 2.8, haloR);
+        hg.addColorStop(0, `rgba(255,235,140,${(0.32 * sPulse * fadeOut).toFixed(2)})`);
+        hg.addColorStop(0.45, `rgba(255,195,80,${(0.10 * sPulse * fadeOut).toFixed(2)})`);
+        hg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = hg;
+        ctx.fillRect(centerX - haloR, apexY - tCellH * 2.8 - haloR, haloR * 2, haloR * 2);
+      }
+
+      // Composite dreamy bloom halo over the crisp ASCII tree (reusing bl1 & bl2)
+      b1.clearRect(0, 0, bl1.width, bl1.height); b1.drawImage(tGlowCv, 0, 0, bl1.width, bl1.height);
+      b2.clearRect(0, 0, bl2.width, bl2.height); b2.drawImage(bl1, 0, 0, bl2.width, bl2.height);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.85 * fadeOut; ctx.drawImage(bl1, 0, 0, W, H);
+      ctx.globalAlpha = 0.70 * fadeOut; ctx.drawImage(bl2, 0, 0, W, H);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    }
+
+    /* ===================== render loop ===================== */
+    let last = performance.now(), time = 0;
+    function frame(now) {
+      const dt = Math.min((now - last) / 1000, .05); last = now; time += dt;
+
+      if (mode === 'tree') {
+        renderTreeScene(dt);
+        requestAnimationFrame(frame);
+        return;
+      }
+
+      if (hanabiDelay > 0) {
+        hanabiDelay -= dt;
+        if (hanabiDelay <= 0) startStory();
+      }
+
+      timers = timers.filter(tm => (tm.t -= dt) > 0 || (tm.fn(), false));
+
+      /* -- fireworks layer (with fading trails) -- */
+      fc.globalCompositeOperation = 'destination-out';
+      fc.fillStyle = 'rgba(0,0,0,0.13)'; fc.fillRect(0, 0, W, H);
+      fc.globalCompositeOperation = 'lighter';
+
+      for (const r of rockets) {
+        if (r.delay > 0) { r.delay -= dt; continue; }
+        r.t += dt; const k = Math.min(1, r.t / r.T), e = 1 - Math.pow(1 - k, 2.2);
+        const x = r.x + (r.tx - r.x) * k, y = r.y + (r.ty - r.y) * e;
+        fc.fillStyle = 'rgba(255,225,180,.9)'; fc.fillRect(x - 1, y - 1, 2, 3);
+        if (Math.random() < .6) parts.push({
+          x, y, vx: rand(-8, 8), vy: rand(5, 25), age: 0, life: rand(.3, .6), drag: 2, g: 30,
+          c1: COL.amber, c2: COL.amber, s: 1.3, tw: 1, trail: 0
+        });
+        if (k >= 1) { r.dead = true; SHELLS[r.type](r.tx, r.ty, r.arg); }
+      }
+      rockets = rockets.filter(r => !r.dead);
+
+      const keep = [];
+      for (const p of parts) {
+        p.age += dt;
+        if (p.age < 0) { keep.push(p); continue; }
+        if (p.age >= p.life) continue;
+        const d = Math.exp(-p.drag * dt);
+        p.vx *= d; p.vy = p.vy * d + p.g * dt;
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        const u = p.age / p.life;
+        let a = u < .7 ? 1 : 1 - (u - .7) / .3;
+        if (p.tw && u > .45 && Math.random() < .35 * p.tw) a *= .25;     // glitter at the end
+        const m = Math.min(1, Math.max(0, (u - .3) / .5));
+        const c = p.c1, c2 = p.c2;
+        const R = c[0] + (c2[0] - c[0]) * m | 0, G = c[1] + (c2[1] - c[1]) * m | 0, B = c[2] + (c2[2] - c[2]) * m | 0;
+        const s = p.s * (u < .08 ? 1.6 : 1);
+        fc.fillStyle = `rgba(${R},${G},${B},${a})`;
+        fc.fillRect(p.x - s / 2, p.y - s / 2, s, s);
+        if (p.trail && Math.random() < p.trail)
+          keep.push({ x: p.x, y: p.y, vx: 0, vy: 6, age: 0, life: rand(.5, 1), drag: 1, g: 15, c1: [R, G, B], c2: [R * .7, G * .5, B * .3], s: 1.1, tw: .6, trail: 0 });
+        keep.push(p);
+      }
+      parts = keep.length > 16000 ? keep.slice(keep.length - 16000) : keep;
+
+      const busy = updateStory(dt);
+      if (!busy && (nextAct -= dt) <= 0) nextAct = program();
+
+      /* -- lights from bursts -- */
+      lights = lights.filter(L => (L.age += dt) < L.life);
+      for (const L of lights) L.i = L.i0 * Math.pow(1 - L.age / L.life, 1.5);
+
+      /* -- compose -- */
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      const sky = ctx.createLinearGradient(0, 0, 0, LAKE);
+      sky.addColorStop(0, '#010207'); sky.addColorStop(.7, '#050716'); sky.addColorStop(1, '#0b0c1f');
+      ctx.fillStyle = sky; ctx.fillRect(0, 0, W, LAKE);
+
+      ctx.fillStyle = '#fff';
+      for (const s of stars) { ctx.globalAlpha = .25 + .3 * Math.sin(time * s.s + s.p); ctx.fillRect(s.x, s.y, s.r, s.r); }
+      ctx.globalAlpha = 1;
+
+      ctx.globalCompositeOperation = 'lighter';
+      for (const L of lights) {      // sky glow + smoke haze
+        const g = ctx.createRadialGradient(L.x, L.y, 0, L.x, L.y, L.R * 2.2);
+        g.addColorStop(0, `rgba(${L.c[0]},${L.c[1]},${L.c[2]},${.12 * L.i})`);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, W, LAKE);
+      }
+
+      ctx.drawImage(fx, 0, 0);
+      if (bigRocket && bigRocket.cy) {          // glow around the countdown rocket
+        const g = ctx.createRadialGradient(bigRocket.cx, bigRocket.cy, 0, bigRocket.cx, bigRocket.cy, M * .09);
+        g.addColorStop(0, 'rgba(255,230,180,.55)'); g.addColorStop(.25, 'rgba(255,190,110,.18)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g; ctx.fillRect(bigRocket.cx - M * .1, bigRocket.cy - M * .1, M * .2, M * .2);
+      }
+      // bloom (cheap: downscale + upscale)
+      b1.clearRect(0, 0, bl1.width, bl1.height); b1.drawImage(fx, 0, 0, bl1.width, bl1.height);
+      b2.clearRect(0, 0, bl2.width, bl2.height); b2.drawImage(bl1, 0, 0, bl2.width, bl2.height);
+      ctx.globalAlpha = .9; ctx.drawImage(bl1, 0, 0, W, H);
+      ctx.globalAlpha = .8; ctx.drawImage(bl2, 0, 0, W, H);
+      ctx.globalAlpha = 1;
+
+      // mountains (hide fireworks behind them) + pagoda
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.drawImage(front, 0, 0);
+
+      // mountains lit by firework colour
+      lc.globalCompositeOperation = 'source-over'; lc.clearRect(0, 0, W, LAKE);
+      lc.globalCompositeOperation = 'lighter';
+      for (const L of lights) {
+        const g = lc.createRadialGradient(L.x, L.y, 0, L.x, L.y, L.R * 3);
+        g.addColorStop(0, `rgba(${L.c[0]},${L.c[1]},${L.c[2]},${Math.min(1, L.i)})`);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        lc.fillStyle = g; lc.fillRect(0, 0, W, LAKE);
+      }
+      lc.globalCompositeOperation = 'destination-in';
+      lc.drawImage(mask, 0, 0);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.drawImage(lit, 0, 0);
+
+      // lake reflection
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = '#020308'; ctx.fillRect(0, LAKE, W, H - LAKE);
+      {
+        const bw = bl2.width, bh = bl2.height, src = b2.getImageData(0, 0, bw, bh).data;
+        const g = lakeImg.data, span = LAKE * .8, lh = H - LK0;
+        // light from lit mountains, per column
+        const mL = new Float32Array(bw * 3);
+        for (const L of lights) {
+          for (let c = 0; c < bw; c++) {
+            const f = 1 - Math.abs((c + .5) / bw * W - L.x) / (L.R * 2.4);
+            if (f <= 0) continue;
+            const s = f * f * L.i * 70;
+            mL[c * 3] += L.c[0] / 255 * s; mL[c * 3 + 1] += L.c[1] / 255 * s; mL[c * 3 + 2] += L.c[2] / 255 * s;
+          }
+        }
+        for (let r = 0; r < GR; r++) {
+          const v = (r + .5) / GR;
+          const sy = Math.max(1, Math.min(bh - 2, ((LAKE - 6 - v * span) / H * bh) | 0));
+          const fade = 1 - v * .45;
+          for (let c = 0; c < bw; c++) {
+            let R = 0, G = 0, B = 0;
+            for (let dx = -2; dx <= 2; dx++) {           // horizontal smear
+              const cc = Math.max(0, Math.min(bw - 1, c + dx));
+              for (let dy = -1; dy <= 1; dy++) {
+                const i = ((sy + dy) * bw + cc) * 4, a = src[i + 3] / 255;
+                R += src[i] * a; G += src[i + 1] * a; B += src[i + 2] * a;
+              }
+            }
+            const o = (r * bw + c) * 4, gain = 4.5 / 15 * fade, mw = (1 - v) * .9 + .1;
+            g[o] = Math.min(255, 10 + R * gain + mL[c * 3] * mw);
+            g[o + 1] = Math.min(255, 11 + G * gain + mL[c * 3 + 1] * mw);
+            g[o + 2] = Math.min(255, 22 + B * gain + mL[c * 3 + 2] * mw);
+            g[o + 3] = 255;
+          }
+        }
+        lg.putImageData(lakeImg, 0, 0);
+        // soft haze under the dashes
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = .28; ctx.drawImage(lakeGrid, 0, LK0, W, lh);
+        ctx.globalAlpha = 1;
+        // flickering dashes
+        for (const d of dashes) {
+          const c = Math.min(bw - 1, ((d.x + d.w / 2) / W * bw) | 0), o = (((d.v * GR) | 0) * bw + c) * 4;
+          let m = d.k * (.5 + .5 * Math.sin(time * d.sp + d.ph));
+          if (Math.random() < .003) m *= 2.5;           // sparkle
+          const R = g[o] * m, G = g[o + 1] * m, B = g[o + 2] * m;
+          if (R + G + B < 30) continue;
+          ctx.fillStyle = `rgb(${Math.min(255, R) | 0},${Math.min(255, G) | 0},${Math.min(255, B) | 0})`;
+          ctx.fillRect(d.x, d.y, d.w, d.h);
+        }
+        ctx.globalCompositeOperation = 'source-over';
+      }
+
+      requestAnimationFrame(frame);
+    }
+
+    addEventListener('resize', resize);
+    addEventListener('pointerdown', e => {
+      if (mode === 'tree') return;
+      const y = Math.min(e.clientY, LAKE - H * .2);
+      launch(Math.random() < .5 ? 'grand' : 'peony', e.clientX, y);
+    });
+    addEventListener('keydown', e => {
+      if (e.code === 'Enter') { startTreeIntro(); return; }
+      if (mode === 'tree') {
+        if (e.code === 'Space') { e.preventDefault(); enterHanabi(); }
+        return;
+      }
+      if (e.code === 'KeyR') { startStory(); return; }
+      if (e.code !== 'Space') return;
+      launch('grand', W / 2, H * .28);
+      for (let i = 0; i < 6; i++) launch('peony', W * (.1 + .8 * i / 5), H * rand(.28, .42), rand(.2, 1), .7);
+    });
+    resize();
+    startTreeIntro();
+    requestAnimationFrame(frame);
+  </script>
+</body>
+
+</html>
