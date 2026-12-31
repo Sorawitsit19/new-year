@@ -370,18 +370,30 @@
     const envelopeEl = document.getElementById('envelope');
     const soundBtn = document.getElementById('soundBtn');
 
-    /* ===================== Christmas Audio: Music Box + Fairy Sparkle Chimes ===================== */
-    let audioCtx = null, masterGain = null, musicGain = null, delayNode = null;
-    let isMuted = false, activeOscs = [];
+    /* ===================== Audio Engine: Christmas Music Box + Synced Firework SFX ===================== */
+    let audioCtx = null, masterGain = null, musicGain = null, delayNode = null, noiseBuf = null;
+    let isMuted = false, activeOscs = [], lastBoomAt = 0;
 
     function ensureAudio() {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
       if (!audioCtx) {
         audioCtx = new AC();
+        // Dynamics compressor keeps multi-shell salvos punchy without clipping phone speakers
+        const comp = audioCtx.createDynamicsCompressor();
+        comp.threshold.value = -14; comp.knee.value = 18; comp.ratio.value = 6;
+        comp.attack.value = 0.004; comp.release.value = 0.18;
+        comp.connect(audioCtx.destination);
+
         masterGain = audioCtx.createGain();
-        masterGain.gain.value = isMuted ? 0 : 0.58;
-        masterGain.connect(audioCtx.destination);
+        masterGain.gain.value = isMuted ? 0 : 0.62;
+        masterGain.connect(comp);
+
+        // Pre-generate reusable 1.5s white noise buffer for firework launches, booms & crackles
+        const sr = audioCtx.sampleRate, len = Math.floor(sr * 1.5);
+        noiseBuf = audioCtx.createBuffer(1, len, sr);
+        const ch = noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
 
         // Soft warm echo bus for dreamy music-box & sparkle shimmer
         delayNode = audioCtx.createDelay(1.0);
@@ -399,6 +411,139 @@
       }
       if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => { });
       return audioCtx;
+    }
+
+    function connectPanned(node, x) {
+      if (!audioCtx || !masterGain) return;
+      if (audioCtx.createStereoPanner) {
+        const pan = audioCtx.createStereoPanner();
+        pan.pan.value = Math.max(-0.75, Math.min(0.75, ((x / Math.max(1, W)) * 2 - 1) * 0.75));
+        node.connect(pan);
+        pan.connect(masterGain);
+      } else {
+        node.connect(masterGain);
+      }
+    }
+
+    // 1) Rocket launch whoosh (+ soft rising whistle on grand/kamuro shells)
+    function playLaunchSfx(x, big = false) {
+      if (!audioCtx || isMuted || !noiseBuf) return;
+      const now = audioCtx.currentTime;
+      const dur = big ? 0.85 : 0.55;
+      const src = audioCtx.createBufferSource();
+      src.buffer = noiseBuf;
+      const bp = audioCtx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.Q.value = 2.6;
+      bp.frequency.setValueAtTime(520, now);
+      bp.frequency.exponentialRampToValueAtTime(big ? 2400 : 1750, now + dur);
+      const g = audioCtx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(big ? 0.08 : 0.05, now + 0.09);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      src.connect(bp); bp.connect(g); connectPanned(g, x);
+      src.start(now, Math.random() * 0.4, dur + 0.05);
+
+      if (big) {
+        const osc = audioCtx.createOscillator();
+        const og = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(760 + Math.random() * 140, now);
+        osc.frequency.exponentialRampToValueAtTime(1650 + Math.random() * 250, now + dur * 0.9);
+        og.gain.setValueAtTime(0.0001, now);
+        og.gain.linearRampToValueAtTime(0.018, now + 0.14);
+        og.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(og); connectPanned(og, x);
+        osc.start(now); osc.stop(now + dur + 0.04);
+      }
+    }
+
+    // 2) Main firework explosion boom (deep chest thump + resonant pyrotechnic roar)
+    function playBurstSfx(x, power = 1.0, kind = 'peony') {
+      if (!audioCtx || isMuted || !noiseBuf) return;
+      const now = audioCtx.currentTime;
+      // Subtle rate-limit if many shells explode on the exact same millisecond
+      const throttle = (now - lastBoomAt < 0.04) ? 0.65 : 1.0;
+      lastBoomAt = now;
+      const p = Math.max(0.35, Math.min(1.25, power)) * throttle;
+
+      // Low-end boom thump
+      const sub = audioCtx.createOscillator();
+      const sg = audioCtx.createGain();
+      sub.type = 'sine';
+      const f0 = kind === 'grand' ? 128 : kind === 'kamuro' ? 112 : 148;
+      sub.frequency.setValueAtTime(f0 * (0.92 + Math.random() * 0.16), now);
+      sub.frequency.exponentialRampToValueAtTime(28, now + 0.34 * p);
+      sg.gain.setValueAtTime(0.0001, now);
+      sg.gain.linearRampToValueAtTime(0.34 * p, now + 0.006);
+      sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.42 * p);
+      sub.connect(sg); connectPanned(sg, x);
+      sub.start(now); sub.stop(now + 0.46 * p);
+
+      // Filtered noise explosion crack + distant rumble tail
+      const dur = (kind === 'grand' ? 1.15 : kind === 'kamuro' ? 1.05 : 0.72) * (0.85 + Math.random() * 0.25);
+      const src = audioCtx.createBufferSource();
+      src.buffer = noiseBuf;
+      const lp = audioCtx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.Q.value = 1.2;
+      lp.frequency.setValueAtTime(1900 * p, now);
+      lp.frequency.exponentialRampToValueAtTime(150, now + dur);
+      const ng = audioCtx.createGain();
+      ng.gain.setValueAtTime(0.0001, now);
+      ng.gain.linearRampToValueAtTime(0.32 * p, now + 0.008);
+      ng.gain.exponentialRampToValueAtTime(0.04 * p, now + dur * 0.35);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      src.connect(lp); lp.connect(ng); connectPanned(ng, x);
+      src.start(now, Math.random() * 0.25, dur + 0.05);
+    }
+
+    // 3) Crisp secondary pop (for colourful inner satellites & text-halo bursts)
+    function playPopSfx(x, power = 0.65) {
+      if (!audioCtx || isMuted || !noiseBuf) return;
+      const now = audioCtx.currentTime;
+      const src = audioCtx.createBufferSource();
+      src.buffer = noiseBuf;
+      const bp = audioCtx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.Q.value = 1.4;
+      bp.frequency.setValueAtTime(1050 + Math.random() * 350, now);
+      bp.frequency.exponentialRampToValueAtTime(240, now + 0.26);
+      const g = audioCtx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.14 * power, now + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+      src.connect(bp); bp.connect(g); connectPanned(g, x);
+      src.start(now, Math.random() * 0.6, 0.32);
+
+      const th = audioCtx.createOscillator();
+      const tg = audioCtx.createGain();
+      th.type = 'sine';
+      th.frequency.setValueAtTime(210, now);
+      th.frequency.exponentialRampToValueAtTime(58, now + 0.14);
+      tg.gain.setValueAtTime(0.0001, now);
+      tg.gain.linearRampToValueAtTime(0.10 * power, now + 0.004);
+      tg.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+      th.connect(tg); connectPanned(tg, x);
+      th.start(now); th.stop(now + 0.18);
+    }
+
+    // 4) Cascading golden willow / kamuro crackle sizzle
+    function playCrackleSfx(x, count = 12, delay = 0.35) {
+      if (!audioCtx || isMuted || !noiseBuf) return;
+      const t0 = audioCtx.currentTime + delay;
+      const n = isMobile ? Math.min(8, count) : count;
+      for (let i = 0; i < n; i++) {
+        const st = t0 + Math.random() * 1.15;
+        const src = audioCtx.createBufferSource();
+        src.buffer = noiseBuf;
+        const hp = audioCtx.createBiquadFilter();
+        hp.type = 'bandpass'; hp.Q.value = 3.5;
+        hp.frequency.setValueAtTime(2600 + Math.random() * 2800, st);
+        const g = audioCtx.createGain();
+        g.gain.setValueAtTime(0.0001, st);
+        g.gain.linearRampToValueAtTime(0.032 + Math.random() * 0.025, st + 0.003);
+        g.gain.exponentialRampToValueAtTime(0.0001, st + 0.035 + Math.random() * 0.03);
+        src.connect(hp); hp.connect(g); connectPanned(g, x + rand(-80, 80));
+        src.start(st, Math.random() * 0.9, 0.08);
+      }
     }
 
     function playBell(freq, start, dur = 0.9, vol = 0.16, dest = musicGain) {
@@ -547,15 +692,19 @@
     });
     soundBtn.addEventListener('pointerdown', e => e.stopPropagation());
 
+    let isMobile = false, sampleCv, sampleCtx;
     function resize() {
       W = cv.width = innerWidth; H = cv.height = innerHeight;
+      isMobile = Math.min(W, H) < 650 || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
       LAKE = Math.round(H * 0.82);
       M = Math.min(W, H * 0.9);
       fx = mk(W, H); fc = fx.getContext('2d');
-      bl1 = mk(W / 4, H / 4); b1 = bl1.getContext('2d');
-      bl2 = mk(W / 14, H / 14); b2 = bl2.getContext('2d', { willReadFrequently: true });
-      lit = mk(W, LAKE); lc = lit.getContext('2d');
-      stars = Array.from({ length: (W * LAKE / 1800) | 0 }, () => ({
+      bl1 = mk(Math.max(1, W / 4), Math.max(1, H / 4)); b1 = bl1.getContext('2d');
+      bl2 = mk(Math.max(1, W / 14), Math.max(1, H / 14)); b2 = bl2.getContext('2d');
+      lit = mk(Math.max(1, W / 2), Math.max(1, LAKE / 2)); lc = lit.getContext('2d');
+      sampleCv = mk(Math.max(1, W / 2), Math.max(1, H / 2));
+      sampleCtx = sampleCv.getContext('2d', { willReadFrequently: true });
+      stars = Array.from({ length: Math.min(isMobile ? 140 : 380, (W * LAKE / 1800) | 0) }, () => ({
         x: rand(0, W), y: rand(0, LAKE * .9), r: rand(.5, 1.4), p: rand(0, 7), s: rand(.6, 2.2)
       }));
       buildMountains();
@@ -642,29 +791,35 @@
       f.globalAlpha = 1;
     }
 
-    /* Lake: separated from the shore by a dark gap, made of many short
-       horizontal light dashes whose colour comes from the (blurred) fireworks
-       and lit mountains above, flickering like ripples. */
-    let LK0, GR, lakeGrid, lg, lakeImg, dashes;
+    /* Lake: 100% GPU-accelerated horizontal light-dash reflection (zero per-frame getImageData!) */
+    let LK0, lakeBuf, lbc, lakeDashMask, lakeGlints = [];
     function buildLakeMask() {
       LK0 = LAKE + Math.round(H * .03);
-      const lh = H - LK0;
-      GR = 20;
-      lakeGrid = mk(bl2.width, GR); lg = lakeGrid.getContext('2d');
-      lakeImg = lg.createImageData(bl2.width, GR);
-      dashes = [];
-      const rowH = Math.max(4, H / 220);
-      for (let y = 0; y < lh - 2; y += rowH) {
-        const v = y / lh;
-        for (let x = rand(0, 6); x < W;) {
-          const w = pick([2, 2, 3, 3, 4, 5, 6, 8, 10, 12]);
-          if (Math.random() < .8) dashes.push({
-            x, y: LK0 + y, w, h: Math.random() < .75 ? 2 : 3, v,
-            k: rand(.3, 1.5), ph: rand(0, 6.28), sp: rand(1.5, 6)
-          });
-          x += w + rand(1, 5);
+      const lh = Math.max(2, H - LK0);
+      const lw = Math.max(1, (W * 0.5) | 0), lhh = Math.max(1, (lh * 0.5) | 0);
+      lakeBuf = mk(lw, lhh); lbc = lakeBuf.getContext('2d');
+
+      // Pre-bake horizontal water-ripple dashes once on resize (extra 24px width for smooth horizontal wave shift)
+      lakeDashMask = mk(lw + 24, lhh);
+      const dm = lakeDashMask.getContext('2d');
+      const rowH = Math.max(2, lhh / 30);
+      for (let y = 0; y < lhh; y += rowH) {
+        const v = y / lhh;
+        const rowFade = 1 - v * 0.45;
+        for (let x = rand(0, 4); x < lw + 24;) {
+          const w = pick([1.5, 2, 2.5, 3, 4, 5, 6.5, 8]);
+          if (Math.random() < 0.78) {
+            dm.fillStyle = `rgba(255,255,255,${(rand(0.32, 1.0) * rowFade).toFixed(2)})`;
+            dm.fillRect(x, y, w, Math.max(1, rowH * 0.52));
+          }
+          x += w + rand(1, 3.5);
         }
       }
+
+      // Lightweight animated water glints
+      lakeGlints = Array.from({ length: isMobile ? 22 : 42 }, () => ({
+        x: rand(0, W), y: rand(LK0 + 2, H - 3), w: rand(2, 6), ph: rand(0, 6.28), sp: rand(2.5, 6.5)
+      }));
     }
 
     /* ===================== fireworks ===================== */
@@ -680,13 +835,17 @@
     let parts = [], rockets = [], lights = [], timers = [];
     const later = (t, fn) => timers.push({ t, fn });
 
-    function addLight(x, y, c, i, R, life) { lights.push({ x, y, c, i, i0: i, R, life, age: 0 }); }
+    function addLight(x, y, c, i, R, life) {
+      lights.push({ x, y, c, i, i0: i, R, life, age: 0 });
+      const maxL = isMobile ? 6 : 12;
+      if (lights.length > maxL) lights.splice(0, lights.length - maxL);
+    }
 
     // sphere-projected peony burst (scales particle count & size cleanly for mobile screens)
     function peony(x, y, R, c1, c2, n, o = {}) {
       const D = o.drag ?? 1.25;
-      const mScale = Math.max(0.45, Math.min(1, M / 680));
-      const count = Math.max(28, Math.round(n * mScale));
+      const mScale = isMobile ? Math.max(0.32, Math.min(0.62, M / 680)) : Math.max(0.55, Math.min(1, M / 680));
+      const count = Math.max(24, Math.round(n * mScale));
       const baseSize = (o.size ?? 2) * (0.68 + 0.32 * mScale);
       for (let i = 0; i < count; i++) {
         // uniform direction on a sphere -> denser rim like real shells
@@ -707,6 +866,8 @@
         const R = M * rand(.3, .36);
         const outer = pick([['white', 'amber'], ['gold', 'amber'], ['white', 'gold']]);
         peony(x, y, R, COL[outer[0]], COL[outer[1]], 1100, { life: [3, 3.8], g: 32, size: 2.2, trail: .05, light: 1.2 });
+        playBurstSfx(x, 1.05, 'grand');
+        playCrackleSfx(x, 14, 0.4);
         const k = (rand(6, 10)) | 0, used = [];
         for (let i = 0; i < k; i++) {
           let px, py, ok = false, tries = 0;
@@ -717,30 +878,41 @@
           }
           used.push([px, py]);
           const c = COL[pick(VIVID)];
-          later(rand(.25, .55), () => peony(px, py, R * rand(.14, .19), c, c, 90, { life: [1.8, 2.4], g: 18, size: 2.2, light: .35 }));
+          later(rand(.25, .55), () => {
+            peony(px, py, R * rand(.14, .19), c, c, 90, { life: [1.8, 2.4], g: 18, size: 2.2, light: .35 });
+            playPopSfx(px, 0.55);
+          });
         }
       },
       // golden willow / kamuro, long drooping trails
       kamuro(x, y) {
         const R = M * rand(.3, .36);
         peony(x, y, R, COL.gold, [190, 110, 40], 650, { life: [4.2, 5.5], drag: 1.5, g: 42, size: 1.8, tw: 1, trail: .22, light: 1 });
+        playBurstSfx(x, 0.92, 'kamuro');
+        playCrackleSfx(x, 18, 0.35);
       },
       peony(x, y, sc = 1) {
         const a = pick(MAIN), b = Math.random() < .5 ? pick(MAIN) : a;
         peony(x, y, M * rand(.14, .2) * sc, COL[a], COL[b], (520 * sc) | 0, { life: [2.2, 3], size: 2 });
+        playBurstSfx(x, 0.58 * sc, 'peony');
       },
       ring(x, y) {      // peony with a few coloured cores in middle
         const R = M * rand(.2, .25), c = pick(['blue', 'white', 'pink', 'gold']);
         peony(x, y, R, COL[c], COL[c], 700, { life: [2.4, 3.2], size: 2 });
+        playBurstSfx(x, 0.78, 'ring');
         for (let i = 0; i < 4; i++) {
           const cc = COL[pick(VIVID)], a = rand(0, 6.28), d = rand(0, R * .35);
-          later(rand(.2, .45), () => peony(x + Math.cos(a) * d, y + Math.sin(a) * d, R * .2, cc, cc, 70, { life: [1.6, 2.2], g: 18, light: .25 }));
+          const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d;
+          later(rand(.2, .45), () => {
+            peony(px, py, R * .2, cc, cc, 70, { life: [1.6, 2.2], g: 18, light: .25 });
+            playPopSfx(px, 0.5);
+          });
         }
       },
     };
 
     function launch(type, x, y, delay = 0, arg) {
-      rockets.push({ x, y: LAKE - H * .04, tx: x + rand(-15, 15), ty: y, t: 0, T: rand(1.1, 1.5), delay, type, arg });
+      rockets.push({ x, y: LAKE - H * .04, tx: x + rand(-15, 15), ty: y, t: 0, T: rand(1.1, 1.5), delay, type, arg, launched: false });
     }
 
     /* ===================== show program (loops forever) ===================== */
@@ -788,21 +960,27 @@
       return `italic bold ${size | 0}px ${FONT}`;
     }
 
-    // render text on an offscreen canvas and return dot positions inside the letters
+    // render text on a reused half-res offscreen canvas (4x faster on mobile, zero frame freeze)
     function sampleText(items, step) {
-      const c = mk(W, H).getContext('2d', { willReadFrequently: true });
+      const SW = sampleCv.width, SH = sampleCv.height, sx = SW / W, sy = SH / H;
+      const c = sampleCtx;
       c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fff';
       const out = [];
+      const hStep = Math.max(1.5, step * sx);
       for (const it of items) {
-        c.clearRect(0, 0, W, H);
-        c.font = fitFont(c, it.text, it.maxW, it.maxH);
-        c.fillText(it.text, it.x, it.y);
-        const d = c.getImageData(0, 0, W, H).data;
+        c.clearRect(0, 0, SW, SH);
+        c.font = fitFont(c, it.text, it.maxW * sx, it.maxH * sy);
+        c.fillText(it.text, it.x * sx, it.y * sy);
+        const d = c.getImageData(0, 0, SW, SH).data;
         let minX = W, maxX = 0;
         const pts = [];
-        for (let y = 0; y < H; y += step) for (let x = 0; x < W; x += step) {
-          const jx = x + rand(-.35, .35) * step, jy = y + rand(-.35, .35) * step;
-          if (d[((jy | 0) * W + (jx | 0)) * 4 + 3] > 120) { pts.push([jx, jy]); minX = Math.min(minX, jx); maxX = Math.max(maxX, jx); }
+        for (let y = 0; y < SH; y += hStep) for (let x = 0; x < SW; x += hStep) {
+          const jx = x + rand(-.35, .35) * hStep, jy = y + rand(-.35, .35) * hStep;
+          const ix = Math.max(0, Math.min(SW - 1, jx | 0)), iy = Math.max(0, Math.min(SH - 1, jy | 0));
+          if (d[(iy * SW + ix) * 4 + 3] > 120) {
+            const wx = jx / sx, wy = jy / sy;
+            pts.push([wx, wy]); minX = Math.min(minX, wx); maxX = Math.max(maxX, wx);
+          }
         }
         for (const p of pts) out.push({ tx: p[0], ty: p[1], col: it.col, k: (p[0] - minX) / Math.max(1, maxX - minX), group: it.group });
       }
@@ -821,14 +999,14 @@
     }
 
     function makeDigit(n) {
-      const step = Math.max(3, M / 150);
+      const step = Math.max(isMobile ? 4.2 : 3.2, M / 145);
       digitDots = sampleText([{ text: String(n), x: W / 2, y: H * .36, maxW: W * .5, maxH: Math.min(H * .34, W * .45), col: COL.gold, group: 0 }], step)
-        .map(p => ({ x: p.tx, y: p.ty, a0: rand(0, .15), ph: rand(0, 7), s: step * rand(.5, .8) }));
+        .map(p => ({ x: p.tx, y: p.ty, a0: rand(0, .15), ph: rand(0, 7), s: step * rand(.48, .75) }));
     }
 
     function makeText() {
       const CX = W / 2, CY = H * .36, R = M * .22;
-      const step = Math.max(3.4, M / 165);
+      const step = Math.max(isMobile ? 4.4 : 3.4, M / 155);
       const pts = sampleText([
         { text: 'Happy New Year', x: CX, y: H * .19, maxW: W * .9, maxH: Math.min(H * .13, W * .15), col: [235, 230, 220], group: 0 },
         { text: '2027', x: CX, y: H * .43, maxW: W * .86, maxH: Math.min(H * .3, W * .36), col: [255, 205, 110], group: 1 },
@@ -906,7 +1084,13 @@
           const spots = [[.12, .1], [.88, .1], [.15, .62], [.85, .6], [.5, .06], [.08, .35], [.92, .38]];
           const sp = spots[s.pops], c = COL[['red', 'blue', 'gold', 'magenta', 'green', 'pink', 'cyan'][s.pops]];
           peony(W * sp[0], H * sp[1], M * rand(.08, .11), c, c, 260, { life: [1.6, 2.2], g: 20, size: 2, light: .5 });
+          playPopSfx(W * sp[0], 0.85);
           s.pops++;
+        }
+        if (lt >= fallAt && !s.fell) {
+          s.fell = true;
+          playSparkle(10, 0.085, 0.055, false);
+          playCrackleSfx(W * 0.5, 14, 0.15);
         }
         for (const p of glyphs) {
           if (lt < fallAt) {
@@ -943,17 +1127,18 @@
             p.x += p.fvx * dt; p.y += p.fvy * dt;
             const a = Math.max(0, 1 - p.fa / p.life);
             if (a <= 0 || p.y > LAKE) continue;
-            // thin fading trail behind the drop (no wider than 1px so drops stay distinct)
-            const len = Math.min(p.y - p.hy, p.fvy * 1.1 + 20, H * .28);
-            const gr = fc.createLinearGradient(p.x, p.y - len, p.x, p.y);
-            gr.addColorStop(0, 'rgba(0,0,0,0)');
-            gr.addColorStop(1, `rgba(${p.col[0]},${p.col[1] * .85 | 0},${p.col[2] * .6 | 0},${a * .22})`);
-            fc.strokeStyle = gr; fc.lineWidth = .8;
-            fc.beginPath(); fc.moveTo(p.x, p.y - len); fc.lineTo(p.x, p.y); fc.stroke();
+            // fast 2-segment fading rain trail (no per-frame createLinearGradient allocations!)
+            const len = Math.min(p.y - p.hy, p.fvy * 1.1 + 20, H * .26);
+            const px = p.x | 0, py = p.y | 0;
+            const cR = p.col[0], cG = (p.col[1] * .85) | 0, cB = (p.col[2] * .6) | 0;
+            fc.fillStyle = `rgba(${cR},${cG},${cB},${(a * .08).toFixed(2)})`;
+            fc.fillRect(px, py - len, 1, len * 0.55);
+            fc.fillStyle = `rgba(${cR},${cG},${cB},${(a * .20).toFixed(2)})`;
+            fc.fillRect(px, py - len * 0.48, 1, len * 0.48);
             // bright head
             const tw = Math.random() < .15 ? .4 : 1;
-            fc.fillStyle = `rgba(255,248,230,${a * tw})`;
-            fc.fillRect(p.x - 1, p.y - 1, 2, 2);
+            fc.fillStyle = `rgba(255,248,230,${(a * tw).toFixed(2)})`;
+            fc.fillRect(px - 1, py - 1, 2, 2);
           }
         }
         if (lt >= fallAt) glyphs = glyphs.filter(p => p.fa < p.life && p.y <= LAKE);
@@ -1552,10 +1737,11 @@
 
       for (const r of rockets) {
         if (r.delay > 0) { r.delay -= dt; continue; }
+        if (!r.launched) { r.launched = true; playLaunchSfx(r.x, r.type === 'grand' || r.type === 'kamuro'); }
         r.t += dt; const k = Math.min(1, r.t / r.T), e = 1 - Math.pow(1 - k, 2.2);
         const x = r.x + (r.tx - r.x) * k, y = r.y + (r.ty - r.y) * e;
-        fc.fillStyle = 'rgba(255,225,180,.9)'; fc.fillRect(x - 1, y - 1, 2, 3);
-        if (Math.random() < .6) parts.push({
+        fc.fillStyle = 'rgba(255,225,180,.9)'; fc.fillRect((x - 1) | 0, (y - 1) | 0, 2, 3);
+        if (Math.random() < (isMobile ? .38 : .6)) parts.push({
           x, y, vx: rand(-8, 8), vy: rand(5, 25), age: 0, life: rand(.3, .6), drag: 2, g: 30,
           c1: COL.amber, c2: COL.amber, s: 1.3, tw: 1, trail: 0
         });
@@ -1564,6 +1750,7 @@
       rockets = rockets.filter(r => !r.dead);
 
       const keep = [];
+      const trailMult = isMobile ? 0.32 : 0.75;
       for (const p of parts) {
         p.age += dt;
         if (p.age < 0) { keep.push(p); continue; }
@@ -1578,13 +1765,17 @@
         const c = p.c1, c2 = p.c2;
         const R = c[0] + (c2[0] - c[0]) * m | 0, G = c[1] + (c2[1] - c[1]) * m | 0, B = c[2] + (c2[2] - c[2]) * m | 0;
         const s = p.s * (u < .08 ? 1.15 : 1);
-        fc.fillStyle = `rgba(${R},${G},${B},${(a * 0.68).toFixed(3)})`;
-        fc.fillRect(p.x - s / 2, p.y - s / 2, s, s);
-        if (p.trail && Math.random() < p.trail)
-          keep.push({ x: p.x, y: p.y, vx: 0, vy: 6, age: 0, life: rand(.5, 1), drag: 1, g: 15, c1: [R, G, B], c2: [R * .7, G * .5, B * .3], s: 1.1, tw: .6, trail: 0 });
+        const aq = ((a * 0.68 * 20) | 0) / 20;
+        if (aq > 0) {
+          fc.fillStyle = `rgba(${R},${G},${B},${aq})`;
+          fc.fillRect((p.x - s * 0.5) | 0, (p.y - s * 0.5) | 0, s, s);
+        }
+        if (p.trail && Math.random() < p.trail * trailMult)
+          keep.push({ x: p.x, y: p.y, vx: 0, vy: 6, age: 0, life: rand(.45, .85), drag: 1, g: 15, c1: [R, G, B], c2: [R * .7, G * .5, B * .3], s: 1.1, tw: .6, trail: 0 });
         keep.push(p);
       }
-      parts = keep.length > 16000 ? keep.slice(keep.length - 16000) : keep;
+      const maxParts = isMobile ? 3600 : 10000;
+      parts = keep.length > maxParts ? keep.slice(keep.length - maxParts) : keep;
 
       const busy = updateStory(dt);
       if (!busy && (nextAct -= dt) <= 0) nextAct = program();
@@ -1628,71 +1819,76 @@
       ctx.globalCompositeOperation = 'source-over';
       ctx.drawImage(front, 0, 0);
 
-      // mountains lit by firework colour
-      lc.globalCompositeOperation = 'source-over'; lc.clearRect(0, 0, W, LAKE);
-      lc.globalCompositeOperation = 'lighter';
-      for (const L of lights) {
-        const g = lc.createRadialGradient(L.x, L.y, 0, L.x, L.y, L.R * 3);
-        g.addColorStop(0, `rgba(${L.c[0]},${L.c[1]},${L.c[2]},${Math.min(0.68, L.i * 0.72)})`);
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        lc.fillStyle = g; lc.fillRect(0, 0, W, LAKE);
+      // mountains lit by firework colour (half-res offscreen -> 4x faster on mobile)
+      if (lights.length) {
+        const lw = lit.width, lh2 = lit.height, sx = lw / W, sy = lh2 / LAKE;
+        lc.globalCompositeOperation = 'source-over'; lc.clearRect(0, 0, lw, lh2);
+        lc.globalCompositeOperation = 'lighter';
+        for (const L of lights) {
+          const g = lc.createRadialGradient(L.x * sx, L.y * sy, 0, L.x * sx, L.y * sy, L.R * 3 * sx);
+          g.addColorStop(0, `rgba(${L.c[0]},${L.c[1]},${L.c[2]},${Math.min(0.68, L.i * 0.72)})`);
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          lc.fillStyle = g; lc.fillRect(0, 0, lw, lh2);
+        }
+        lc.globalCompositeOperation = 'destination-in';
+        lc.drawImage(mask, 0, 0, lw, lh2);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.drawImage(lit, 0, 0, W, LAKE);
       }
-      lc.globalCompositeOperation = 'destination-in';
-      lc.drawImage(mask, 0, 0);
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.drawImage(lit, 0, 0);
 
-      // lake reflection
+      // lake reflection (100% GPU — zero getImageData readback!)
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = '#020308'; ctx.fillRect(0, LAKE, W, H - LAKE);
       {
-        const bw = bl2.width, bh = bl2.height, src = b2.getImageData(0, 0, bw, bh).data;
-        const g = lakeImg.data, span = LAKE * .8, lh = H - LK0;
-        // light from lit mountains, per column
-        const mL = new Float32Array(bw * 3);
+        const lh = H - LK0, lw = lakeBuf.width, lhh = lakeBuf.height;
+        lbc.globalCompositeOperation = 'source-over';
+        lbc.fillStyle = '#0a0d1a';
+        lbc.fillRect(0, 0, lw, lhh);
+
+        // Inverted blurred fireworks reflection + light columns from active bursts
+        lbc.globalCompositeOperation = 'lighter';
+        lbc.save();
+        lbc.translate(0, lhh);
+        lbc.scale(1, -1);
+        lbc.globalAlpha = 0.85;
+        lbc.drawImage(bl2, 0, 0, bl2.width, bl2.height * (LAKE / H), 0, 0, lw, lhh);
+        lbc.restore();
+
         for (const L of lights) {
-          for (let c = 0; c < bw; c++) {
-            const f = 1 - Math.abs((c + .5) / bw * W - L.x) / (L.R * 2.4);
-            if (f <= 0) continue;
-            const s = f * f * L.i * 70;
-            mL[c * 3] += L.c[0] / 255 * s; mL[c * 3 + 1] += L.c[1] / 255 * s; mL[c * 3 + 2] += L.c[2] / 255 * s;
-          }
+          const lx = (L.x / W) * lw, lr = (L.R * 1.9 / W) * lw;
+          const g = lbc.createRadialGradient(lx, 0, 0, lx, lhh * 0.3, Math.max(lr, lhh * 1.2));
+          g.addColorStop(0, `rgba(${L.c[0]},${L.c[1]},${L.c[2]},${Math.min(0.55, L.i * 0.42)})`);
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          lbc.fillStyle = g;
+          lbc.fillRect(0, 0, lw, lhh);
         }
-        for (let r = 0; r < GR; r++) {
-          const v = (r + .5) / GR;
-          const sy = Math.max(1, Math.min(bh - 2, ((LAKE - 6 - v * span) / H * bh) | 0));
-          const fade = 1 - v * .45;
-          for (let c = 0; c < bw; c++) {
-            let R = 0, G = 0, B = 0;
-            for (let dx = -2; dx <= 2; dx++) {           // horizontal smear
-              const cc = Math.max(0, Math.min(bw - 1, c + dx));
-              for (let dy = -1; dy <= 1; dy++) {
-                const i = ((sy + dy) * bw + cc) * 4, a = src[i + 3] / 255;
-                R += src[i] * a; G += src[i + 1] * a; B += src[i + 2] * a;
-              }
-            }
-            const o = (r * bw + c) * 4, gain = 4.5 / 15 * fade, mw = (1 - v) * .9 + .1;
-            g[o] = Math.min(255, 10 + R * gain + mL[c * 3] * mw);
-            g[o + 1] = Math.min(255, 11 + G * gain + mL[c * 3 + 1] * mw);
-            g[o + 2] = Math.min(255, 22 + B * gain + mL[c * 3 + 2] * mw);
-            g[o + 3] = 255;
-          }
-        }
-        lg.putImageData(lakeImg, 0, 0);
-        // soft haze under the dashes
+
+        // Soft reflection haze under the water dashes
         ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = .28; ctx.drawImage(lakeGrid, 0, LK0, W, lh);
-        ctx.globalAlpha = 1;
-        // flickering dashes
-        for (const d of dashes) {
-          const c = Math.min(bw - 1, ((d.x + d.w / 2) / W * bw) | 0), o = (((d.v * GR) | 0) * bw + c) * 4;
-          let m = d.k * (.5 + .5 * Math.sin(time * d.sp + d.ph));
-          if (Math.random() < .003) m *= 2.5;           // sparkle
-          const R = g[o] * m, G = g[o + 1] * m, B = g[o + 2] * m;
-          if (R + G + B < 30) continue;
-          ctx.fillStyle = `rgb(${Math.min(255, R) | 0},${Math.min(255, G) | 0},${Math.min(255, B) | 0})`;
-          ctx.fillRect(d.x, d.y, d.w, d.h);
+        ctx.globalAlpha = 0.22;
+        ctx.drawImage(lakeBuf, 0, LK0, W, lh);
+
+        // Mask into rippling horizontal light dashes (4 gently waving horizontal strips)
+        lbc.globalCompositeOperation = 'destination-in';
+        lbc.globalAlpha = 1;
+        const bands = 4, bh = lhh / bands;
+        for (let b = 0; b < bands; b++) {
+          const sy = (b * bh) | 0, sh = Math.ceil(bh) + 1;
+          const shift = 12 + Math.sin(time * 2.2 + b * 1.7) * 5 + Math.cos(time * 1.3 - b * 2.3) * 3;
+          lbc.drawImage(lakeDashMask, shift, sy, lw, sh, 0, sy, lw, sh);
         }
+        ctx.globalAlpha = 0.92;
+        ctx.drawImage(lakeBuf, 0, LK0, W, lh);
+
+        // Subtle twinkling glints on the lake surface
+        if (lights.length) {
+          const c0 = lights[lights.length - 1].c;
+          ctx.fillStyle = `rgba(${Math.min(255, c0[0] + 55)},${Math.min(255, c0[1] + 55)},${Math.min(255, c0[2] + 55)},0.55)`;
+          for (const g of lakeGlints) {
+            if (Math.sin(time * g.sp + g.ph) > 0.72) ctx.fillRect(g.x, g.y, g.w, 1.8);
+          }
+        }
+        ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = 'source-over';
       }
 
@@ -1707,6 +1903,7 @@
     addEventListener('resize', resize);
     addEventListener('pointerdown', e => {
       if (mode !== 'hanabi') return;
+      ensureAudio();
       const y = Math.min(e.clientY, LAKE - H * .2);
       launch(Math.random() < .5 ? 'grand' : 'peony', e.clientX, y);
     });
