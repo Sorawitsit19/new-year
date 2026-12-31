@@ -611,6 +611,18 @@
       playBell(f, st, 0.4, 0.022, masterGain);
     }
 
+    // Delicate crystalline wishing-star chime for shooting stars
+    function playMeteorSfx(x, big = false) {
+      if (!audioCtx || isMuted || !masterGain) return;
+      const t0 = audioCtx.currentTime + 0.01;
+      const notes = big ? [2637.02, 2093.0, 1760.0, 1567.98, 2349.32] : [2349.32, 1760.0, 1318.51];
+      for (let i = 0; i < notes.length; i++) {
+        const st = t0 + i * 0.065;
+        playBell(notes[i], st, big ? 0.95 : 0.65, big ? 0.055 : 0.032, delayNode);
+        playBell(notes[i], st, big ? 0.65 : 0.42, big ? 0.032 : 0.018, masterGain);
+      }
+    }
+
     function stopChristmasMusic(fadeSec = 0.5) {
       const oldOscs = activeOscs; activeOscs = [];
       if (audioCtx && musicGain) {
@@ -950,6 +962,23 @@
     const COUNT_FROM = 5;
     const SHOW_GAP = 8;          // seconds of free fireworks show after the countdown, before the text
     let story = null, glyphs = [], digitDots = [], bigRocket = null;
+    let meteors = [], hanabiFadeOut = 0;
+
+    function spawnMeteor(big = false) {
+      const fromRight = Math.random() < 0.78;
+      const x = fromRight ? rand(W * 0.45, W * 0.98) : rand(W * 0.05, W * 0.55);
+      const y = rand(H * 0.03, H * 0.28);
+      const ang = fromRight ? rand(2.38, 2.66) : rand(0.48, 0.76); // graceful diagonal downward streak
+      const sp = M * (big ? rand(1.1, 1.35) : rand(0.85, 1.25));
+      meteors.push({
+        x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
+        age: 0, life: big ? rand(1.15, 1.45) : rand(0.8, 1.15),
+        len: M * (big ? 0.34 : 0.21), big,
+        col: big ? [255, 246, 205] : pick([[230, 242, 255], [255, 242, 215], [215, 232, 255]])
+      });
+      playMeteorSfx(x, big);
+      if (big) addLight(x, y, [220, 235, 255], 0.45, M * 0.35, 1.2);
+    }
 
     function fitFont(c, text, maxW, maxH) {
       let size = maxH;
@@ -987,8 +1016,8 @@
     }
 
     function startStory() {
-      story = { t: 0, digit: -1, burst: false, cloud: false, fell: false, pops: 0 };
-      glyphs = []; digitDots = [];
+      story = { t: 0, digit: -1, burst: false, cloud: false, fell: false, pops: 0, meteorPhase: false, mt: 0, mIdx: 0 };
+      glyphs = []; digitDots = []; meteors = []; hanabiFadeOut = 0;
       rockets = []; parts = []; timers = []; lights = [];   // clean, quiet sky before the countdown
       nextAct = 1e9;
       fc.clearRect(0, 0, W, H);
@@ -1141,10 +1170,35 @@
           }
         }
         if (lt >= fallAt) glyphs = glyphs.filter(p => p.fa < p.life && p.y <= LAKE);
-        if (lt > fallAt + 1 && !glyphs.length) { story = null; nextAct = 1; return false; }
         // keep the scene lit by the text
         if (lt < fallAt) { lights = lights.filter(L => !L.text); lights.push({ x: W / 2, y: H * .33, c: COL.gold, i: .22, i0: .22, R: M * .35, life: 1e9, age: 0, text: true }); }
         else lights = lights.filter(L => !L.text);
+      }
+      if (!s.meteorPhase && s.cloud && !glyphs.length) {
+        s.meteorPhase = true;
+        s.mt = 0;
+        s.mIdx = 0;
+        lights = lights.filter(L => !L.text);
+      }
+
+      /* finale epilogue: shooting stars streak across the quiet night sky, then smoothly return to the letter */
+      if (s.meteorPhase) {
+        s.mt += dt;
+        const schedule = [
+          [0.25, false], [0.95, false], [1.55, true], [2.25, false], [2.85, false], [3.45, true], [4.05, false]
+        ];
+        while (s.mIdx < schedule.length && s.mt >= schedule[s.mIdx][0]) {
+          spawnMeteor(schedule[s.mIdx][1]);
+          s.mIdx++;
+        }
+        // Fade to night black from 4.8s -> 6.1s, then return to the paper letter
+        if (s.mt > 4.8) {
+          hanabiFadeOut = Math.min(1, (s.mt - 4.8) / 1.3);
+        }
+        if (s.mt >= 6.2) {
+          startLetterIntro();
+          return true;
+        }
       }
       return true;     // story running -> pause the random show
     }
@@ -1365,7 +1419,7 @@
       letterTimer = 0;
       letterSparks = [];
       treeT = 0;
-      story = null; glyphs = []; digitDots = []; bigRocket = null;
+      story = null; glyphs = []; digitDots = []; bigRocket = null; meteors = []; hanabiFadeOut = 0;
       rockets = []; parts = []; timers = []; lights = [];
       nextAct = 1e9;
       fc.clearRect(0, 0, W, H);
@@ -1451,7 +1505,7 @@
       treeT = 0;
       treeCues = { garland: false, bauble: false, star: false };
       nextTwinkleSfx = 1.4;
-      story = null; glyphs = []; digitDots = []; bigRocket = null;
+      story = null; glyphs = []; digitDots = []; bigRocket = null; meteors = []; hanabiFadeOut = 0;
       rockets = []; parts = []; timers = []; lights = [];
       nextAct = 1e9;
       fc.clearRect(0, 0, W, H);
@@ -1465,7 +1519,7 @@
       mode = 'hanabi';
       letterOverlay.classList.add('hidden');
       hanabiDelay = 0.7;
-      story = null; glyphs = []; digitDots = []; bigRocket = null;
+      story = null; glyphs = []; digitDots = []; bigRocket = null; meteors = []; hanabiFadeOut = 0;
       rockets = []; parts = []; timers = []; lights = [];
       nextAct = 1e9;
       fc.clearRect(0, 0, W, H);
@@ -1777,6 +1831,7 @@
       parts = keep.length > maxParts ? keep.slice(keep.length - maxParts) : keep;
 
       const busy = updateStory(dt);
+      if (mode !== 'hanabi') { requestAnimationFrame(frame); return; }
       if (!busy && (nextAct -= dt) <= 0) nextAct = program();
 
       /* -- lights from bursts -- */
@@ -1802,6 +1857,63 @@
       }
 
       ctx.drawImage(fx, 0, 0);
+
+      // Shooting stars (drawn crisply with luminous tapered tails & 4-point star flare)
+      if (meteors.length) {
+        const keepM = [];
+        for (const m of meteors) {
+          m.age += dt;
+          if (m.age >= m.life) continue;
+          m.x += m.vx * dt; m.y += m.vy * dt;
+          const u = m.age / m.life;
+          const a = u < 0.15 ? u / 0.15 : Math.pow(1 - (u - 0.15) / 0.85, 1.35);
+          const sp = Math.hypot(m.vx, m.vy) || 1;
+          const dx = m.vx / sp, dy = m.vy / sp;
+          const tail = m.len * Math.min(1, m.age * 4.5) * (0.45 + 0.55 * (1 - u));
+          const tx = m.x - dx * tail, ty = m.y - dy * tail;
+
+          // Luminous tapered tail
+          const gr = ctx.createLinearGradient(tx, ty, m.x, m.y);
+          gr.addColorStop(0, 'rgba(0,0,0,0)');
+          gr.addColorStop(0.55, `rgba(${m.col[0]},${m.col[1]},${m.col[2]},${(a * 0.32).toFixed(2)})`);
+          gr.addColorStop(1, `rgba(255,255,255,${(a * 0.95).toFixed(2)})`);
+          ctx.strokeStyle = gr;
+          ctx.lineWidth = m.big ? 2.6 : 1.7;
+          ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(m.x, m.y); ctx.stroke();
+
+          // Glowing head + delicate cross-star glint
+          const hr = m.big ? 11 : 6.5;
+          const hg = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, hr);
+          hg.addColorStop(0, `rgba(255,255,255,${a.toFixed(2)})`);
+          hg.addColorStop(0.35, `rgba(${m.col[0]},${m.col[1]},${m.col[2]},${(a * 0.55).toFixed(2)})`);
+          hg.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = hg;
+          ctx.fillRect(m.x - hr, m.y - hr, hr * 2, hr * 2);
+
+          if (m.big) {
+            ctx.strokeStyle = `rgba(255,255,255,${(a * 0.85).toFixed(2)})`;
+            ctx.lineWidth = 1;
+            const cr = 7 * a;
+            ctx.beginPath();
+            ctx.moveTo(m.x - cr, m.y); ctx.lineTo(m.x + cr, m.y);
+            ctx.moveTo(m.x, m.y - cr); ctx.lineTo(m.x, m.y + cr);
+            ctx.stroke();
+          }
+
+          // Subtle stardust trail
+          if (Math.random() < (m.big ? 0.55 : 0.28)) {
+            parts.push({
+              x: m.x + rand(-2, 2), y: m.y + rand(-2, 2),
+              vx: -dx * rand(12, 35) + rand(-10, 10), vy: -dy * rand(12, 35) + rand(-6, 12),
+              age: 0, life: rand(0.35, 0.75), drag: 2.2, g: 12,
+              c1: m.col, c2: [160, 190, 255], s: m.big ? 1.6 : 1.1, tw: 1, trail: 0
+            });
+          }
+          keepM.push(m);
+        }
+        meteors = keepM;
+      }
       if (bigRocket && bigRocket.cy) {          // glow around the countdown rocket
         const g = ctx.createRadialGradient(bigRocket.cx, bigRocket.cy, 0, bigRocket.cx, bigRocket.cy, M * .09);
         g.addColorStop(0, 'rgba(255,230,180,.55)'); g.addColorStop(.25, 'rgba(255,190,110,.18)'); g.addColorStop(1, 'rgba(0,0,0,0)');
@@ -1892,6 +2004,12 @@
         }
         ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = 'source-over';
+      }
+
+      if (hanabiFadeOut > 0) {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = `rgba(2,3,6,${hanabiFadeOut.toFixed(3)})`;
+        ctx.fillRect(0, 0, W, H);
       }
 
       requestAnimationFrame(frame);
