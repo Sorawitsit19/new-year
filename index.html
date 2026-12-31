@@ -701,7 +701,7 @@
       fx = mk(W, H); fc = fx.getContext('2d');
       bl1 = mk(Math.max(1, W / 4), Math.max(1, H / 4)); b1 = bl1.getContext('2d');
       bl2 = mk(Math.max(1, W / 14), Math.max(1, H / 14)); b2 = bl2.getContext('2d');
-      lit = mk(Math.max(1, W / 2), Math.max(1, LAKE / 2)); lc = lit.getContext('2d');
+      lit = mk(W, LAKE); lc = lit.getContext('2d');
       sampleCv = mk(Math.max(1, W / 2), Math.max(1, H / 2));
       sampleCtx = sampleCv.getContext('2d', { willReadFrequently: true });
       stars = Array.from({ length: Math.min(isMobile ? 140 : 380, (W * LAKE / 1800) | 0) }, () => ({
@@ -796,29 +796,28 @@
     function buildLakeMask() {
       LK0 = LAKE + Math.round(H * .03);
       const lh = Math.max(2, H - LK0);
-      const lw = Math.max(1, (W * 0.5) | 0), lhh = Math.max(1, (lh * 0.5) | 0);
-      lakeBuf = mk(lw, lhh); lbc = lakeBuf.getContext('2d');
+      lakeBuf = mk(W, lh); lbc = lakeBuf.getContext('2d');
 
-      // Pre-bake horizontal water-ripple dashes once on resize (extra 24px width for smooth horizontal wave shift)
-      lakeDashMask = mk(lw + 24, lhh);
+      // Pre-bake crisp horizontal water-ripple dashes once on resize (extra 32px width for wave shift)
+      lakeDashMask = mk(W + 32, lh);
       const dm = lakeDashMask.getContext('2d');
-      const rowH = Math.max(2, lhh / 30);
-      for (let y = 0; y < lhh; y += rowH) {
-        const v = y / lhh;
-        const rowFade = 1 - v * 0.45;
-        for (let x = rand(0, 4); x < lw + 24;) {
-          const w = pick([1.5, 2, 2.5, 3, 4, 5, 6.5, 8]);
-          if (Math.random() < 0.78) {
-            dm.fillStyle = `rgba(255,255,255,${(rand(0.32, 1.0) * rowFade).toFixed(2)})`;
-            dm.fillRect(x, y, w, Math.max(1, rowH * 0.52));
+      const rowH = Math.max(3.5, H / 210);
+      for (let y = 0; y < lh - 1; y += rowH) {
+        const v = y / lh;
+        const rowFade = 1 - v * 0.42;
+        for (let x = rand(0, 5); x < W + 32;) {
+          const w = pick([2, 3, 3, 4, 5, 6, 8, 10, 12]);
+          if (Math.random() < 0.82) {
+            dm.fillStyle = `rgba(255,255,255,${(rand(0.4, 1.0) * rowFade).toFixed(2)})`;
+            dm.fillRect(x, y, w, Math.random() < 0.72 ? 2 : 2.6);
           }
-          x += w + rand(1, 3.5);
+          x += w + rand(1.5, 4.5);
         }
       }
 
       // Lightweight animated water glints
-      lakeGlints = Array.from({ length: isMobile ? 22 : 42 }, () => ({
-        x: rand(0, W), y: rand(LK0 + 2, H - 3), w: rand(2, 6), ph: rand(0, 6.28), sp: rand(2.5, 6.5)
+      lakeGlints = Array.from({ length: isMobile ? 28 : 50 }, () => ({
+        x: rand(0, W), y: rand(LK0 + 2, H - 3), w: rand(2.5, 7), ph: rand(0, 6.28), sp: rand(2.5, 6.5)
       }));
     }
 
@@ -857,7 +856,7 @@
           c1, c2: c2 || c1, s: baseSize, tw: o.tw ?? .5, trail: o.trail ?? 0
         });
       }
-      addLight(x, y, c1, (o.light ?? Math.min(1, n / 600)) * 0.72, R, (o.life?.[1] ?? 3) * .9);
+      addLight(x, y, c1, o.light ?? Math.min(1, n / 600), R, (o.life?.[1] ?? 3) * .9);
     }
 
     const SHELLS = {
@@ -1795,9 +1794,9 @@
       ctx.globalAlpha = 1;
 
       ctx.globalCompositeOperation = 'lighter';
-      for (const L of lights) {      // sky glow + smoke haze (kept subtle so bursts stay crisp)
-        const g = ctx.createRadialGradient(L.x, L.y, 0, L.x, L.y, L.R * 2.0);
-        g.addColorStop(0, `rgba(${L.c[0]},${L.c[1]},${L.c[2]},${.055 * L.i})`);
+      for (const L of lights) {      // sky glow + smoke haze
+        const g = ctx.createRadialGradient(L.x, L.y, 0, L.x, L.y, L.R * 2.2);
+        g.addColorStop(0, `rgba(${L.c[0]},${L.c[1]},${L.c[2]},${.095 * L.i})`);
         g.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = g; ctx.fillRect(0, 0, W, LAKE);
       }
@@ -1808,84 +1807,87 @@
         g.addColorStop(0, 'rgba(255,230,180,.55)'); g.addColorStop(.25, 'rgba(255,190,110,.18)'); g.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = g; ctx.fillRect(bigRocket.cx - M * .1, bigRocket.cy - M * .1, M * .2, M * .2);
       }
-      // bloom (cheap: downscale + upscale, toned down for crisp mobile visibility)
+      // bloom (cheap: downscale + upscale, crisp on mobile)
       b1.clearRect(0, 0, bl1.width, bl1.height); b1.drawImage(fx, 0, 0, bl1.width, bl1.height);
       b2.clearRect(0, 0, bl2.width, bl2.height); b2.drawImage(bl1, 0, 0, bl2.width, bl2.height);
-      ctx.globalAlpha = .32; ctx.drawImage(bl1, 0, 0, W, H);
-      ctx.globalAlpha = .22; ctx.drawImage(bl2, 0, 0, W, H);
+      ctx.globalAlpha = .36; ctx.drawImage(bl1, 0, 0, W, H);
+      ctx.globalAlpha = .25; ctx.drawImage(bl2, 0, 0, W, H);
       ctx.globalAlpha = 1;
 
       // mountains (hide fireworks behind them) + pagoda
       ctx.globalCompositeOperation = 'source-over';
       ctx.drawImage(front, 0, 0);
 
-      // mountains lit by firework colour (half-res offscreen -> 4x faster on mobile)
+      // mountains lit by firework colour (full-res crisp dots)
       if (lights.length) {
-        const lw = lit.width, lh2 = lit.height, sx = lw / W, sy = lh2 / LAKE;
-        lc.globalCompositeOperation = 'source-over'; lc.clearRect(0, 0, lw, lh2);
+        lc.globalCompositeOperation = 'source-over'; lc.clearRect(0, 0, W, LAKE);
         lc.globalCompositeOperation = 'lighter';
         for (const L of lights) {
-          const g = lc.createRadialGradient(L.x * sx, L.y * sy, 0, L.x * sx, L.y * sy, L.R * 3 * sx);
-          g.addColorStop(0, `rgba(${L.c[0]},${L.c[1]},${L.c[2]},${Math.min(0.68, L.i * 0.72)})`);
+          const g = lc.createRadialGradient(L.x, L.y, 0, L.x, L.y, L.R * 3);
+          g.addColorStop(0, `rgba(${L.c[0]},${L.c[1]},${L.c[2]},${Math.min(1, L.i)})`);
           g.addColorStop(1, 'rgba(0,0,0,0)');
-          lc.fillStyle = g; lc.fillRect(0, 0, lw, lh2);
+          lc.fillStyle = g; lc.fillRect(0, 0, W, LAKE);
         }
         lc.globalCompositeOperation = 'destination-in';
-        lc.drawImage(mask, 0, 0, lw, lh2);
+        lc.drawImage(mask, 0, 0);
         ctx.globalCompositeOperation = 'lighter';
-        ctx.drawImage(lit, 0, 0, W, LAKE);
+        ctx.drawImage(lit, 0, 0);
       }
 
-      // lake reflection (100% GPU — zero getImageData readback!)
+      // lake reflection (100% GPU — crisp flickering horizontal dashes, zero getImageData!)
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = '#020308'; ctx.fillRect(0, LAKE, W, H - LAKE);
       {
-        const lh = H - LK0, lw = lakeBuf.width, lhh = lakeBuf.height;
+        const lh = H - LK0;
         lbc.globalCompositeOperation = 'source-over';
-        lbc.fillStyle = '#0a0d1a';
-        lbc.fillRect(0, 0, lw, lhh);
+        lbc.globalAlpha = 1;
+        lbc.fillStyle = '#141a30';
+        lbc.fillRect(0, 0, W, lh);
 
-        // Inverted blurred fireworks reflection + light columns from active bursts
+        // Inverted blurred fireworks reflection + vivid light columns from active bursts
         lbc.globalCompositeOperation = 'lighter';
         lbc.save();
-        lbc.translate(0, lhh);
+        lbc.translate(0, lh);
         lbc.scale(1, -1);
-        lbc.globalAlpha = 0.85;
-        lbc.drawImage(bl2, 0, 0, bl2.width, bl2.height * (LAKE / H), 0, 0, lw, lhh);
+        lbc.globalAlpha = 1;
+        lbc.drawImage(bl2, 0, 0, bl2.width, bl2.height * (LAKE / H), 0, 0, W, lh);
+        lbc.drawImage(bl1, 0, 0, bl1.width, bl1.height * (LAKE / H), 0, 0, W, lh);
         lbc.restore();
 
         for (const L of lights) {
-          const lx = (L.x / W) * lw, lr = (L.R * 1.9 / W) * lw;
-          const g = lbc.createRadialGradient(lx, 0, 0, lx, lhh * 0.3, Math.max(lr, lhh * 1.2));
-          g.addColorStop(0, `rgba(${L.c[0]},${L.c[1]},${L.c[2]},${Math.min(0.55, L.i * 0.42)})`);
+          const g = lbc.createRadialGradient(L.x, 0, 0, L.x, lh * 0.35, Math.max(L.R * 2.2, lh * 1.4));
+          g.addColorStop(0, `rgba(${L.c[0]},${L.c[1]},${L.c[2]},${Math.min(0.85, L.i * 0.72)})`);
           g.addColorStop(1, 'rgba(0,0,0,0)');
           lbc.fillStyle = g;
-          lbc.fillRect(0, 0, lw, lhh);
+          lbc.fillRect(0, 0, W, lh);
         }
 
         // Soft reflection haze under the water dashes
         ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 0.22;
-        ctx.drawImage(lakeBuf, 0, LK0, W, lh);
+        ctx.globalAlpha = 0.28;
+        ctx.drawImage(lakeBuf, 0, LK0);
 
-        // Mask into rippling horizontal light dashes (4 gently waving horizontal strips)
+        // Mask into rippling horizontal light dashes (clip each band so destination-in never clears other bands!)
         lbc.globalCompositeOperation = 'destination-in';
         lbc.globalAlpha = 1;
-        const bands = 4, bh = lhh / bands;
+        const bands = 4, bh = lh / bands;
         for (let b = 0; b < bands; b++) {
           const sy = (b * bh) | 0, sh = Math.ceil(bh) + 1;
-          const shift = 12 + Math.sin(time * 2.2 + b * 1.7) * 5 + Math.cos(time * 1.3 - b * 2.3) * 3;
-          lbc.drawImage(lakeDashMask, shift, sy, lw, sh, 0, sy, lw, sh);
+          const shift = 16 + Math.sin(time * 2.2 + b * 1.7) * 7 + Math.cos(time * 1.3 - b * 2.3) * 4;
+          lbc.save();
+          lbc.beginPath(); lbc.rect(0, sy, W, sh); lbc.clip();
+          lbc.drawImage(lakeDashMask, shift, sy, W, sh, 0, sy, W, sh);
+          lbc.restore();
         }
-        ctx.globalAlpha = 0.92;
-        ctx.drawImage(lakeBuf, 0, LK0, W, lh);
+        ctx.globalAlpha = 1;
+        ctx.drawImage(lakeBuf, 0, LK0);
 
         // Subtle twinkling glints on the lake surface
         if (lights.length) {
           const c0 = lights[lights.length - 1].c;
-          ctx.fillStyle = `rgba(${Math.min(255, c0[0] + 55)},${Math.min(255, c0[1] + 55)},${Math.min(255, c0[2] + 55)},0.55)`;
+          ctx.fillStyle = `rgba(${Math.min(255, c0[0] + 55)},${Math.min(255, c0[1] + 55)},${Math.min(255, c0[2] + 55)},0.65)`;
           for (const g of lakeGlints) {
-            if (Math.sin(time * g.sp + g.ph) > 0.72) ctx.fillRect(g.x, g.y, g.w, 1.8);
+            if (Math.sin(time * g.sp + g.ph) > 0.7) ctx.fillRect(g.x, g.y, g.w, 2);
           }
         }
         ctx.globalAlpha = 1;
