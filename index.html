@@ -68,6 +68,15 @@
       transform: scale(0.92);
     }
 
+    #whiteFlash {
+      position: fixed;
+      inset: 0;
+      background: #ffffff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 35;
+    }
+
     /* ===================== Paper Letter Intro ===================== */
     #letterOverlay {
       position: fixed;
@@ -354,6 +363,7 @@
     </div>
     <div class="letter-prompt">แตะที่จดหมายเพื่อเปิด ✨</div>
   </div>
+  <div id="whiteFlash"></div>
   <div id="hint"></div>
   <button id="soundBtn" type="button" aria-label="เปิดหรือปิดเสียง" title="เปิด/ปิดเสียง">🔊</button>
   <script>
@@ -369,6 +379,8 @@
     const letterOverlay = document.getElementById('letterOverlay');
     const envelopeEl = document.getElementById('envelope');
     const soundBtn = document.getElementById('soundBtn');
+    const whiteFlashEl = document.getElementById('whiteFlash');
+    let whiteFlashAlpha = 0, whiteFlashDecay = false;
 
     /* ===================== Audio Engine: Christmas Music Box + Synced Firework SFX ===================== */
     let audioCtx = null, masterGain = null, musicGain = null, delayNode = null, noiseBuf = null;
@@ -964,20 +976,17 @@
     let story = null, glyphs = [], digitDots = [], bigRocket = null;
     let meteors = [], hanabiFadeOut = 0;
 
-    function spawnMeteor(big = false) {
-      const fromRight = Math.random() < 0.78;
-      const x = fromRight ? rand(W * 0.45, W * 0.98) : rand(W * 0.05, W * 0.55);
-      const y = rand(H * 0.03, H * 0.28);
-      const ang = fromRight ? rand(2.38, 2.66) : rand(0.48, 0.76); // graceful diagonal downward streak
-      const sp = M * (big ? rand(1.1, 1.35) : rand(0.85, 1.25));
+    function spawnGrandMeteor() {
+      const x0 = W * 0.90, y0 = H * 0.06;
+      const x1 = W * 0.12, y1 = Math.min(LAKE * 0.68, H * 0.54);
+      const life = 1.85;
       meteors.push({
-        x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
-        age: 0, life: big ? rand(1.15, 1.45) : rand(0.8, 1.15),
-        len: M * (big ? 0.34 : 0.21), big,
-        col: big ? [255, 246, 205] : pick([[230, 242, 255], [255, 242, 215], [215, 232, 255]])
+        x: x0, y: y0, vx: (x1 - x0) / life, vy: (y1 - y0) / life,
+        age: 0, life, len: M * 0.52, big: true,
+        col: [255, 246, 205]
       });
-      playMeteorSfx(x, big);
-      if (big) addLight(x, y, [220, 235, 255], 0.45, M * 0.35, 1.2);
+      playMeteorSfx(x0, true);
+      addLight(W * 0.55, H * 0.28, [225, 238, 255], 0.65, M * 0.55, 2.0);
     }
 
     function fitFont(c, text, maxW, maxH) {
@@ -1181,22 +1190,27 @@
         lights = lights.filter(L => !L.text);
       }
 
-      /* finale epilogue: shooting stars streak across the quiet night sky, then smoothly return to the letter */
+      /* finale epilogue: ONE big shooting star streaks & vanishes -> bright white screen flash -> return to letter */
       if (s.meteorPhase) {
         s.mt += dt;
-        const schedule = [
-          [0.25, false], [0.95, false], [1.55, true], [2.25, false], [2.85, false], [3.45, true], [4.05, false]
-        ];
-        while (s.mIdx < schedule.length && s.mt >= schedule[s.mIdx][0]) {
-          spawnMeteor(schedule[s.mIdx][1]);
-          s.mIdx++;
+        if (s.mIdx === 0 && s.mt >= 0.4) {
+          s.mIdx = 1;
+          spawnGrandMeteor();
         }
-        // Fade to night black from 4.8s -> 6.1s, then return to the paper letter
-        if (s.mt > 4.8) {
-          hanabiFadeOut = Math.min(1, (s.mt - 4.8) / 1.3);
+        // After the shooting star finishes (~2.25s), crisp white screen flash!
+        if (s.mt >= 2.4 && s.mIdx === 1) {
+          s.mIdx = 2;
+          playSparkle(7, 0.04, 0.055, true);
         }
-        if (s.mt >= 6.2) {
-          startLetterIntro();
+        if (s.mt >= 2.4) {
+          whiteFlashAlpha = Math.min(1, (s.mt - 2.4) / 0.16);
+          whiteFlashEl.style.opacity = whiteFlashAlpha.toFixed(3);
+        }
+        if (s.mt >= 2.74) {
+          whiteFlashAlpha = 1;
+          whiteFlashDecay = true;
+          whiteFlashEl.style.opacity = '1';
+          startLetterIntro(true);
           return true;
         }
       }
@@ -1412,7 +1426,7 @@
       });
     }
 
-    function startLetterIntro() {
+    function startLetterIntro(keepFlash = false) {
       stopChristmasMusic(0.3);
       mode = 'letter';
       letterOpening = false;
@@ -1420,6 +1434,7 @@
       letterSparks = [];
       treeT = 0;
       story = null; glyphs = []; digitDots = []; bigRocket = null; meteors = []; hanabiFadeOut = 0;
+      if (!keepFlash) { whiteFlashAlpha = 0; whiteFlashDecay = false; whiteFlashEl.style.opacity = '0'; }
       rockets = []; parts = []; timers = []; lights = [];
       nextAct = 1e9;
       fc.clearRect(0, 0, W, H);
@@ -1764,6 +1779,12 @@
     function frame(now) {
       const dt = Math.min((now - last) / 1000, .05); last = now; time += dt;
 
+      if (whiteFlashDecay) {
+        whiteFlashAlpha = Math.max(0, whiteFlashAlpha - dt / 0.85);
+        whiteFlashEl.style.opacity = whiteFlashAlpha.toFixed(3);
+        if (whiteFlashAlpha <= 0) whiteFlashDecay = false;
+      }
+
       if (mode === 'letter') {
         renderLetterScene(dt);
         requestAnimationFrame(frame);
@@ -1872,43 +1893,45 @@
           const tail = m.len * Math.min(1, m.age * 4.5) * (0.45 + 0.55 * (1 - u));
           const tx = m.x - dx * tail, ty = m.y - dy * tail;
 
-          // Luminous tapered tail
+          // Luminous tapered tail (extra grand & glowing for the single wishing star)
           const gr = ctx.createLinearGradient(tx, ty, m.x, m.y);
           gr.addColorStop(0, 'rgba(0,0,0,0)');
-          gr.addColorStop(0.55, `rgba(${m.col[0]},${m.col[1]},${m.col[2]},${(a * 0.32).toFixed(2)})`);
-          gr.addColorStop(1, `rgba(255,255,255,${(a * 0.95).toFixed(2)})`);
+          gr.addColorStop(0.45, `rgba(175,215,255,${(a * 0.28).toFixed(2)})`);
+          gr.addColorStop(0.8, `rgba(${m.col[0]},${m.col[1]},${m.col[2]},${(a * 0.62).toFixed(2)})`);
+          gr.addColorStop(1, `rgba(255,255,255,${(a * 0.98).toFixed(2)})`);
           ctx.strokeStyle = gr;
-          ctx.lineWidth = m.big ? 2.6 : 1.7;
+          ctx.lineWidth = 4.2;
           ctx.lineCap = 'round';
           ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(m.x, m.y); ctx.stroke();
 
-          // Glowing head + delicate cross-star glint
-          const hr = m.big ? 11 : 6.5;
+          // Glowing head + radiant 4-point diamond star flare
+          const hr = 22;
           const hg = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, hr);
           hg.addColorStop(0, `rgba(255,255,255,${a.toFixed(2)})`);
-          hg.addColorStop(0.35, `rgba(${m.col[0]},${m.col[1]},${m.col[2]},${(a * 0.55).toFixed(2)})`);
+          hg.addColorStop(0.28, `rgba(${m.col[0]},${m.col[1]},${m.col[2]},${(a * 0.72).toFixed(2)})`);
+          hg.addColorStop(0.65, `rgba(165,205,255,${(a * 0.25).toFixed(2)})`);
           hg.addColorStop(1, 'rgba(0,0,0,0)');
           ctx.fillStyle = hg;
           ctx.fillRect(m.x - hr, m.y - hr, hr * 2, hr * 2);
 
-          if (m.big) {
-            ctx.strokeStyle = `rgba(255,255,255,${(a * 0.85).toFixed(2)})`;
-            ctx.lineWidth = 1;
-            const cr = 7 * a;
-            ctx.beginPath();
-            ctx.moveTo(m.x - cr, m.y); ctx.lineTo(m.x + cr, m.y);
-            ctx.moveTo(m.x, m.y - cr); ctx.lineTo(m.x, m.y + cr);
-            ctx.stroke();
-          }
+          ctx.strokeStyle = `rgba(255,255,255,${(a * 0.92).toFixed(2)})`;
+          ctx.lineWidth = 1.4;
+          const cr = 13 * a;
+          ctx.beginPath();
+          ctx.moveTo(m.x - cr, m.y); ctx.lineTo(m.x + cr, m.y);
+          ctx.moveTo(m.x, m.y - cr); ctx.lineTo(m.x, m.y + cr);
+          ctx.stroke();
 
-          // Subtle stardust trail
-          if (Math.random() < (m.big ? 0.55 : 0.28)) {
-            parts.push({
-              x: m.x + rand(-2, 2), y: m.y + rand(-2, 2),
-              vx: -dx * rand(12, 35) + rand(-10, 10), vy: -dy * rand(12, 35) + rand(-6, 12),
-              age: 0, life: rand(0.35, 0.75), drag: 2.2, g: 12,
-              c1: m.col, c2: [160, 190, 255], s: m.big ? 1.6 : 1.1, tw: 1, trail: 0
-            });
+          // Rich stardust trail drifting off the comet
+          for (let k = 0; k < 2; k++) {
+            if (Math.random() < 0.75) {
+              parts.push({
+                x: m.x + rand(-4, 4), y: m.y + rand(-4, 4),
+                vx: -dx * rand(18, 55) + rand(-14, 14), vy: -dy * rand(18, 55) + rand(-10, 16),
+                age: 0, life: rand(0.45, 0.95), drag: 2.0, g: 14,
+                c1: m.col, c2: [165, 200, 255], s: rand(1.3, 2.4), tw: 1, trail: 0
+              });
+            }
           }
           keepM.push(m);
         }
