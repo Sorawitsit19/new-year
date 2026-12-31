@@ -34,14 +34,297 @@
       text-align: center;
       color: #ffffff55;
       font: 12px sans-serif;
-      pointer-events: none
+      pointer-events: none;
+      z-index: 30;
+    }
+
+    /* ===================== Paper Letter Intro ===================== */
+    #letterOverlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+      pointer-events: none;
+      transition: opacity 0.85s ease, transform 0.85s ease;
+    }
+
+    #letterOverlay.hidden {
+      opacity: 0;
+      transform: scale(1.06);
+      visibility: hidden;
+    }
+
+    .letter-aura {
+      position: absolute;
+      width: min(520px, 110vw);
+      height: min(520px, 110vw);
+      background: radial-gradient(circle, rgba(255, 215, 135, 0.16) 0%, rgba(255, 180, 90, 0.05) 40%, rgba(0, 0, 0, 0) 70%);
+      pointer-events: none;
+    }
+
+    .envelope-wrap {
+      position: relative;
+      width: min(320px, 80vw);
+      aspect-ratio: 1.44 / 1;
+      perspective: 1100px;
+      cursor: pointer;
+      pointer-events: auto;
+      -webkit-tap-highlight-color: transparent;
+      animation: envFloat 3.6s ease-in-out infinite;
+      filter: drop-shadow(0 22px 36px rgba(0, 0, 0, 0.72));
+    }
+
+    .envelope-wrap:hover {
+      filter: drop-shadow(0 26px 44px rgba(255, 205, 120, 0.22)) drop-shadow(0 22px 36px rgba(0, 0, 0, 0.72));
+    }
+
+    .envelope-wrap.opening {
+      animation: none;
+      cursor: default;
+      pointer-events: none;
+    }
+
+    @keyframes envFloat {
+      0%, 100% { transform: translateY(0) rotate(-0.6deg); }
+      50% { transform: translateY(-9px) rotate(0.6deg); }
+    }
+
+    .env-back {
+      position: absolute;
+      inset: 0;
+      border-radius: 7px;
+      background:
+        repeating-linear-gradient(0deg, rgba(120, 90, 50, 0.03) 0 2px, transparent 2px 5px),
+        linear-gradient(160deg, #e5d4b7 0%, #cfb995 100%);
+      border: 1px solid rgba(255, 244, 222, 0.5);
+      box-shadow: inset 0 0 24px rgba(95, 65, 30, 0.24);
+    }
+
+    .env-card {
+      position: absolute;
+      left: 6%;
+      right: 6%;
+      top: 10%;
+      bottom: 8%;
+      border-radius: 5px;
+      background:
+        repeating-linear-gradient(0deg, transparent 0 21px, rgba(180, 145, 95, 0.16) 21px 22px),
+        linear-gradient(180deg, #fffcf4 0%, #f6ebd4 100%);
+      border: 1px solid #d9c39a;
+      box-shadow: 0 4px 16px rgba(40, 25, 10, 0.22);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 12px 14px;
+      box-sizing: border-box;
+      z-index: 2;
+      transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.32s, box-shadow 0.85s ease 0.32s;
+    }
+
+    .env-card::before {
+      content: "";
+      position: absolute;
+      inset: 7px;
+      border: 1px solid rgba(202, 158, 82, 0.48);
+      border-radius: 3px;
+      pointer-events: none;
+    }
+
+    .env-card-title {
+      font-family: "Lobster", "Segoe Script", Georgia, serif;
+      font-size: clamp(20px, 5.2vw, 27px);
+      color: #8f232b;
+      line-height: 1.15;
+      margin-bottom: 4px;
+    }
+
+    .env-card-sub {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: clamp(10px, 2.7vw, 13px);
+      letter-spacing: 0.08em;
+      color: #6b4e2e;
+      text-transform: uppercase;
+    }
+
+    .env-card-year {
+      font-family: "Lobster", Georgia, serif;
+      font-size: clamp(22px, 5.8vw, 30px);
+      color: #c28524;
+      margin-top: 2px;
+      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
+    }
+
+    .envelope-wrap.opening .env-card {
+      transform: translateY(-66%);
+      box-shadow: 0 14px 28px rgba(0, 0, 0, 0.35);
+    }
+
+    .env-pocket {
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      pointer-events: none;
+      border-radius: 7px;
+      overflow: hidden;
+    }
+
+    .env-pocket::before,
+    .env-pocket::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
+
+    /* Left and right folded paper wings */
+    .env-pocket::before {
+      background:
+        linear-gradient(135deg, #f3e6ce 0%, #e5d2b1 100%);
+      clip-path: polygon(0 0, 52% 52%, 0 100%);
+      filter: drop-shadow(1px 0 2px rgba(80, 52, 20, 0.22));
+    }
+
+    .env-pocket::after {
+      background:
+        linear-gradient(225deg, #efe0c5 0%, #dfc9a5 100%);
+      clip-path: polygon(100% 0, 48% 52%, 100% 100%);
+      filter: drop-shadow(-1px 0 2px rgba(80, 52, 20, 0.22));
+    }
+
+    .env-bottom {
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      pointer-events: none;
+      border-radius: 7px;
+      background:
+        repeating-linear-gradient(0deg, rgba(130, 95, 50, 0.025) 0 2px, transparent 2px 6px),
+        linear-gradient(0deg, #e7d4b3 0%, #f6ebda 65%, #f9f0df 100%);
+      clip-path: polygon(0 100%, 50% 47%, 100% 100%);
+      box-shadow: inset 0 -1px 0 rgba(255, 250, 238, 0.6);
+      filter: drop-shadow(0 -2px 4px rgba(80, 52, 20, 0.18));
+    }
+
+    .env-flap {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      transform-origin: top center;
+      transform-style: preserve-3d;
+      transition: transform 0.72s cubic-bezier(0.4, 0, 0.2, 1), z-index 0s linear 0.32s;
+      pointer-events: none;
+    }
+
+    .env-flap-face {
+      position: absolute;
+      inset: 0;
+      border-radius: 7px 7px 0 0;
+      background:
+        repeating-linear-gradient(0deg, rgba(130, 95, 50, 0.03) 0 2px, transparent 2px 6px),
+        linear-gradient(180deg, #faf2e2 0%, #ecdcbe 75%, #e2cea9 100%);
+      clip-path: polygon(0 0, 100% 0, 50% 56%);
+      filter: drop-shadow(0 5px 7px rgba(65, 42, 16, 0.28));
+    }
+
+    .envelope-wrap.opening .env-flap {
+      transform: rotateX(180deg);
+      z-index: 1;
+    }
+
+    .wax-seal {
+      position: absolute;
+      left: 50%;
+      top: 54%;
+      width: 50px;
+      height: 50px;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      background: radial-gradient(circle at 34% 30%, #d9434b 0%, #9f1b24 58%, #6d0e15 100%);
+      box-shadow:
+        0 4px 12px rgba(45, 5, 10, 0.55),
+        inset 0 2px 4px rgba(255, 195, 185, 0.4),
+        inset 0 -3px 6px rgba(55, 4, 8, 0.65);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 6;
+      transition: transform 0.35s ease, opacity 0.35s ease;
+      animation: sealPulse 2.4s ease-in-out infinite;
+    }
+
+    .wax-seal::before {
+      content: "";
+      position: absolute;
+      inset: 5px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 224, 150, 0.55);
+    }
+
+    .wax-seal span {
+      color: #ffe3a3;
+      font-size: 20px;
+      text-shadow: 0 1px 2px rgba(60, 5, 10, 0.8);
+      line-height: 1;
+    }
+
+    @keyframes sealPulse {
+      0%, 100% { transform: translate(-50%, -50%) scale(1); }
+      50% { transform: translate(-50%, -50%) scale(1.07); }
+    }
+
+    .envelope-wrap.opening .wax-seal {
+      animation: none;
+      transform: translate(-50%, -50%) scale(1.35);
+      opacity: 0;
+    }
+
+    .letter-prompt {
+      margin-top: 28px;
+      color: rgba(255, 236, 198, 0.88);
+      font-family: sans-serif;
+      font-size: clamp(13px, 3.6vw, 15px);
+      letter-spacing: 0.05em;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+      animation: promptBlink 2.2s ease-in-out infinite;
+      transition: opacity 0.35s ease;
+    }
+
+    #letterOverlay.opening .letter-prompt {
+      opacity: 0;
+    }
+
+    @keyframes promptBlink {
+      0%, 100% { opacity: 0.55; }
+      50% { opacity: 1; }
     }
   </style>
 </head>
 
 <body>
   <canvas id="c"></canvas>
-  <div id="hint">Space = ข้ามไปนับถอยหลังปีใหม่ · Enter = เริ่มใหม่ทั้งหมด</div>
+  <div id="letterOverlay" aria-label="จดหมายอวยพรปีใหม่">
+    <div class="letter-aura"></div>
+    <div class="envelope-wrap" id="envelope" role="button" tabindex="0" aria-label="กดเพื่อเปิดจดหมาย">
+      <div class="env-back"></div>
+      <div class="env-card">
+        <div class="env-card-title">For You</div>
+        <div class="env-card-sub">Merry Christmas &amp; Happy New Year</div>
+        <div class="env-card-year">2027</div>
+      </div>
+      <div class="env-pocket"></div>
+      <div class="env-bottom"></div>
+      <div class="env-flap">
+        <div class="env-flap-face"></div>
+      </div>
+      <div class="wax-seal"><span>✦</span></div>
+    </div>
+    <div class="letter-prompt">แตะที่จดหมายเพื่อเปิด ✨</div>
+  </div>
+  <div id="hint"></div>
   <script>
     /* ===================== setup ===================== */
     const cv = document.getElementById('c'), ctx = cv.getContext('2d');
@@ -52,6 +335,8 @@
     let W, H, LAKE, M;                 // M = scene scale
     let fx, fc, bl1, b1, bl2, b2, front, lit, lc, mask, lakeMask, stars, ridge;
     const hintEl = document.getElementById('hint');
+    const letterOverlay = document.getElementById('letterOverlay');
+    const envelopeEl = document.getElementById('envelope');
 
     function resize() {
       W = cv.width = innerWidth; H = cv.height = innerHeight;
@@ -471,8 +756,9 @@
     /* ===================== Christmas Tree Intro (3D rotating ASCII tree) ===================== */
     const TREE_DURATION = 19.5;   // total seconds before transitioning to New Year countdown
     const TREE_FADE = 1.6;        // smooth fade-out into the Hanabi night sky
-    let mode = 'tree';            // 'tree' -> 'hanabi'
+    let mode = 'letter';          // 'letter' -> 'tree' -> 'hanabi'
     let treeT = 0;
+    let letterOpening = false, letterSparks = [], letterTimer = 0;
 
     // 3D point cloud data (built once, independent of viewport size)
     // kind: 0 = trunk, 1 = pine, 2 = garland, 3 = bulb, 4 = glass bauble
@@ -676,25 +962,111 @@
       });
     }
 
-    function startTreeIntro() {
-      mode = 'tree';
+    function startLetterIntro() {
+      mode = 'letter';
+      letterOpening = false;
+      letterTimer = 0;
+      letterSparks = [];
       treeT = 0;
       story = null; glyphs = []; digitDots = []; bigRocket = null;
       rockets = []; parts = []; timers = []; lights = [];
       nextAct = 1e9;
       fc.clearRect(0, 0, W, H);
-      hintEl.textContent = 'Space = ข้ามไปนับถอยหลังปีใหม่ · Enter = เริ่มใหม่ทั้งหมด';
+      envelopeEl.classList.remove('opening');
+      letterOverlay.classList.remove('opening', 'hidden');
+      hintEl.textContent = '';
+    }
+
+    function openLetter() {
+      if (mode !== 'letter' || letterOpening) return;
+      letterOpening = true;
+      letterTimer = 0;
+      envelopeEl.classList.add('opening');
+      letterOverlay.classList.add('opening');
+      // warm golden sparkle burst from the wax seal
+      const cx = W * 0.5, cy = H * 0.5;
+      for (let i = 0; i < 65; i++) {
+        const a = rand(0, 6.283), sp = rand(35, 190);
+        letterSparks.push({
+          x: cx + rand(-18, 18), y: cy + rand(-12, 12),
+          vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 25,
+          age: 0, life: rand(0.7, 1.5), s: rand(1.5, 3.2),
+          col: pick([[255, 225, 130], [255, 245, 200], [255, 185, 90]])
+        });
+      }
+    }
+
+    function renderLetterScene(dt) {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#020306';
+      ctx.fillRect(0, 0, W, H);
+
+      // Gentle falling ASCII snow behind the letter
+      ctx.font = `bold ${tCellH}px Consolas, "Courier New", monospace`;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      for (const s of tSnow) {
+        s.y += s.vy * 0.65 * dt;
+        s.x += (s.vx + Math.sin(time * 0.8 + s.ph) * 12) * dt;
+        if (s.y > H) { s.y = -tCellH; s.x = rand(0, W); }
+        if (s.x < 0) s.x += W; else if (s.x >= W) s.x -= W;
+        const tw = 0.7 + 0.3 * Math.sin(time * 3 + s.ph);
+        const colX = ((s.x / tCellW) | 0) * tCellW, rowY = ((s.y / tCellH) | 0) * tCellH;
+        const a = s.a * tw * 0.75;
+        ctx.fillStyle = s.bright ? `rgba(235,245,255,${a.toFixed(2)})` : `rgba(165,188,218,${a.toFixed(2)})`;
+        ctx.fillText(s.ch, colX, rowY);
+      }
+
+      // Golden sparkles released when wax seal pops open
+      if (letterSparks.length) {
+        ctx.globalCompositeOperation = 'lighter';
+        const keep = [];
+        for (const p of letterSparks) {
+          p.age += dt;
+          if (p.age >= p.life) continue;
+          p.vx *= Math.exp(-1.8 * dt); p.vy = p.vy * Math.exp(-1.8 * dt) + 32 * dt;
+          p.x += p.vx * dt; p.y += p.vy * dt;
+          const a = Math.pow(1 - p.age / p.life, 1.3);
+          ctx.fillStyle = `rgba(${p.col[0]},${p.col[1]},${p.col[2]},${a.toFixed(2)})`;
+          ctx.fillRect(p.x - p.s / 2, p.y - p.s / 2, p.s, p.s);
+          keep.push(p);
+        }
+        letterSparks = keep;
+        ctx.globalCompositeOperation = 'source-over';
+      }
+
+      if (letterOpening) {
+        letterTimer += dt;
+        if (letterTimer >= 1.75 && !letterOverlay.classList.contains('hidden')) {
+          letterOverlay.classList.add('hidden');
+        }
+        if (letterTimer >= 2.35) {
+          startTreeIntro();
+        }
+      }
+    }
+
+    function startTreeIntro() {
+      mode = 'tree';
+      letterOverlay.classList.add('hidden');
+      treeT = 0;
+      story = null; glyphs = []; digitDots = []; bigRocket = null;
+      rockets = []; parts = []; timers = []; lights = [];
+      nextAct = 1e9;
+      fc.clearRect(0, 0, W, H);
+      hintEl.textContent = 'Space = ข้ามไปนับถอยหลังปีใหม่ · Enter = เริ่มใหม่ตั้งแต่จดหมาย';
     }
 
     let hanabiDelay = 0;
     function enterHanabi() {
       mode = 'hanabi';
+      letterOverlay.classList.add('hidden');
       hanabiDelay = 0.7;
       story = null; glyphs = []; digitDots = []; bigRocket = null;
       rockets = []; parts = []; timers = []; lights = [];
       nextAct = 1e9;
       fc.clearRect(0, 0, W, H);
-      hintEl.textContent = 'คลิก = ยิงพลุ · Space = ชุดใหญ่ · R = นับถอยหลังใหม่ · Enter = เริ่มใหม่ตั้งแต่ต้นคริสต์มาส';
+      hintEl.textContent = 'คลิก = ยิงพลุ · Space = ชุดใหญ่ · R = นับถอยหลังใหม่ · Enter = เริ่มใหม่ตั้งแต่จดหมาย';
     }
 
     function renderTreeScene(dt) {
@@ -924,6 +1296,12 @@
     function frame(now) {
       const dt = Math.min((now - last) / 1000, .05); last = now; time += dt;
 
+      if (mode === 'letter') {
+        renderLetterScene(dt);
+        requestAnimationFrame(frame);
+        return;
+      }
+
       if (mode === 'tree') {
         renderTreeScene(dt);
         requestAnimationFrame(frame);
@@ -1091,14 +1469,20 @@
       requestAnimationFrame(frame);
     }
 
+    envelopeEl.addEventListener('click', openLetter);
+    envelopeEl.addEventListener('keydown', e => {
+      if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); openLetter(); }
+    });
+
     addEventListener('resize', resize);
     addEventListener('pointerdown', e => {
-      if (mode === 'tree') return;
+      if (mode !== 'hanabi') return;
       const y = Math.min(e.clientY, LAKE - H * .2);
       launch(Math.random() < .5 ? 'grand' : 'peony', e.clientX, y);
     });
     addEventListener('keydown', e => {
-      if (e.code === 'Enter') { startTreeIntro(); return; }
+      if (mode === 'letter') return;
+      if (e.code === 'Enter') { startLetterIntro(); return; }
       if (mode === 'tree') {
         if (e.code === 'Space') { e.preventDefault(); enterHanabi(); }
         return;
@@ -1109,7 +1493,7 @@
       for (let i = 0; i < 6; i++) launch('peony', W * (.1 + .8 * i / 5), H * rand(.28, .42), rand(.2, 1), .7);
     });
     resize();
-    startTreeIntro();
+    startLetterIntro();
     requestAnimationFrame(frame);
   </script>
 </body>
